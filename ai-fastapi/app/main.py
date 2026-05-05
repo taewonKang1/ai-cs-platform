@@ -2,6 +2,7 @@ from fastapi import Depends, FastAPI
 
 from app.api.document_router import router as document_router
 from app.api.intent_router import router as intent_router
+from app.api.rag_router import router as rag_router
 from app.core.config import get_settings
 from app.core.security import verify_internal_api_key
 
@@ -23,6 +24,12 @@ app.include_router(
     intent_router,
     prefix="/api/ai/intent",
     tags=["intent"],
+)
+
+app.include_router(
+    rag_router,
+    prefix="/api/ai/rag",
+    tags=["rag"],
 )
 
 

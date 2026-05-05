@@ -18,6 +18,7 @@ def get_embedding_model() -> HuggingFaceEmbeddings:
 
     return HuggingFaceEmbeddings(
         model_name=settings.embedding_model,
+        encode_kwargs={"normalize_embeddings": True},
     )
 
 

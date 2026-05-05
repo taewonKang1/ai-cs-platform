@@ -1,0 +1,168 @@
+### Health Check
+GET http://127.0.0.1:8000/api/ai/health
+
+
+### Internal Test
+GET http://127.0.0.1:8000/api/ai/internal-test
+
+
+### Intent - 환불 정책 문의
+POST http://127.0.0.1:8000/api/ai/intent/classify
+Content-Type: application/json
+
+{
+  "companyId": 1,
+  "message": "환불 가능한가요?"
+}
+
+
+### Intent - 실제 환불 요청
+POST http://127.0.0.1:8000/api/ai/intent/classify
+Content-Type: application/json
+
+{
+  "companyId": 1,
+  "message": "환불해 주세요"
+}
+
+
+### Document Index - 환불 정책
+POST http://127.0.0.1:8000/api/ai/documents/index
+Content-Type: application/json
+
+{
+  "companyId": 1,
+  "documentId": 10,
+  "filePath": "./data/uploads/refund-policy.txt",
+  "title": "환불 정책"
+}
+
+
+### RAG Search - 환불 가능 여부
+POST http://127.0.0.1:8000/api/ai/rag/search
+Content-Type: application/json
+
+{
+  "companyId": 1,
+  "question": "환불 가능한가요?",
+  "topK": 5
+}
+
+
+### RAG Ask - 환불 가능 여부
+POST http://127.0.0.1:8000/api/ai/rag/ask
+Content-Type: application/json
+
+{
+  "companyId": 1,
+  "conversationId": 100,
+  "question": "환불 가능한가요?",
+  "topK": 5
+}
+
+
+### RAG Ask - 실제 환불 요청, 상담원 연결되어야 함
+POST http://127.0.0.1:8000/api/ai/rag/ask
+Content-Type: application/json
+
+{
+  "companyId": 1,
+  "conversationId": 100,
+  "question": "환불해 주세요",
+  "topK": 5
+}
+
+
+### RAG Ask - 인사, 정적 응답이어야 함
+POST http://127.0.0.1:8000/api/ai/rag/ask
+Content-Type: application/json
+
+{
+  "companyId": 1,
+  "conversationId": 100,
+  "question": "안녕하세요",
+  "topK": 5
+}
+
+
+### Error Case - companyId가 0이면 422
+POST http://127.0.0.1:8000/api/ai/rag/ask
+Content-Type: application/json
+
+{
+  "companyId": 0,
+  "conversationId": 100,
+  "question": "환불 가능한가요?",
+  "topK": 5
+}
+
+
+### Error Case - question이 비어 있으면 422
+POST http://127.0.0.1:8000/api/ai/rag/ask
+Content-Type: application/json
+
+{
+  "companyId": 1,
+  "conversationId": 100,
+  "question": "",
+  "topK": 5
+}
+
+
+### Error Case - topK가 0이면 422
+POST http://127.0.0.1:8000/api/ai/rag/ask
+Content-Type: application/json
+
+{
+  "companyId": 1,
+  "conversationId": 100,
+  "question": "환불 가능한가요?",
+  "topK": 0
+}
+
+
+### Error Case - topK가 20보다 크면 422
+POST http://127.0.0.1:8000/api/ai/rag/ask
+Content-Type: application/json
+
+{
+  "companyId": 1,
+  "conversationId": 100,
+  "question": "환불 가능한가요?",
+  "topK": 50
+}
+
+
+### Error Case - 없는 파일 인덱싱 시 404
+POST http://127.0.0.1:8000/api/ai/documents/index
+Content-Type: application/json
+
+{
+  "companyId": 1,
+  "documentId": 999,
+  "filePath": "./data/uploads/not-found.txt",
+  "title": "없는 문서"
+}
+
+
+### Error Case - 문서 없는 companyId로 RAG 검색
+POST http://127.0.0.1:8000/api/ai/rag/search
+Content-Type: application/json
+
+{
+  "companyId": 999,
+  "question": "환불 가능한가요?",
+  "topK": 5
+}
+
+
+### Error Case - 문서 없는 companyId로 RAG Ask
+POST http://127.0.0.1:8000/api/ai/rag/ask
+Content-Type: application/json
+
+{
+  "companyId": 999,
+  "conversationId": 100,
+  "question": "환불 가능한가요?",
+  "topK": 5
+}
