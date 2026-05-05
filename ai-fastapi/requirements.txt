@@ -1,0 +1,4 @@
+fastapi  # API 서버 프레임워크
+uvicorn[standard]  # FASTAPI 서버 실행기
+python-dotenv  # .env 환경변수 읽기
+pydantic-settings  # 설정값 관리
