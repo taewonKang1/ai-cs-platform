@@ -1,0 +1,12 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: ai-cs-backend
+
+ai:
+  fastapi:
+    base-url: http://localhost:8000
+    internal-api-key: dev-internal-key
+    timeout-seconds: 30
