@@ -1,5 +1,5 @@
 import re
-from typing import List, Dict, Any
+from typing import Any, Dict, List
 
 from app.recognizers.base import BaseRecognizer
 
@@ -21,14 +21,16 @@ class EmailRecognizer(BaseRecognizer):
         for match in matches:
             value = match.group()
             if self._is_valid_email(value):
-                entities.append({
-                    "type": self.entity_type,
-                    "value": value,
-                    "start": match.start(),
-                    "end": match.end(),
-                    "confidence": 0.98,
-                    "detector": "regex",
-                })
+                entities.append(
+                    {
+                        "type": self.entity_type,
+                        "value": value,
+                        "start": match.start(),
+                        "end": match.end(),
+                        "confidence": 0.98,
+                        "detector": "regex",
+                    }
+                )
 
         return entities
 

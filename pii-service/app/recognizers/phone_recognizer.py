@@ -1,5 +1,5 @@
 import re
-from typing import List, Dict, Any
+from typing import Any, Dict, List
 
 from app.recognizers.base import BaseRecognizer
 
@@ -32,14 +32,16 @@ class PhoneRecognizer(BaseRecognizer):
                 normalized = self._normalize_phone(value)
 
                 if self._is_valid_phone(normalized):
-                    entities.append({
-                        "type": self.entity_type,
-                        "value": value,
-                        "start": match.start(),
-                        "end": match.end(),
-                        "confidence": 0.99,
-                        "detector": "regex",
-                    })
+                    entities.append(
+                        {
+                            "type": self.entity_type,
+                            "value": value,
+                            "start": match.start(),
+                            "end": match.end(),
+                            "confidence": 0.99,
+                            "detector": "regex",
+                        }
+                    )
 
         return entities
 

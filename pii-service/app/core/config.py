@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     model_config = {
         "env_file": ".env",
         "env_ignore_empty": True,
+        "env_prefix": "PII_SERVICE_",
         "extra": "ignore",
     }
 

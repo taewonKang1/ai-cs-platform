@@ -85,6 +85,38 @@ pii-service/
 
 ---
 
+## 3.1 로컬 실행
+
+이 서비스는 `uv` 프로젝트로 실행한다.
+
+```bash
+uv sync
+uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+콘솔 스크립트로도 실행할 수 있다.
+
+```bash
+uv run pii-service
+```
+
+테스트:
+
+```bash
+uv run pytest
+```
+
+환경변수는 다른 서비스의 `DEBUG`, `HOST`, `PORT` 같은 전역 변수와 충돌하지 않도록
+`PII_SERVICE_` prefix를 사용한다.
+
+```bash
+PII_SERVICE_DEBUG=false
+PII_SERVICE_HOST=0.0.0.0
+PII_SERVICE_PORT=8000
+```
+
+---
+
 ## 4. API 설계
 
 ## 4.1 GET /health
@@ -177,6 +209,43 @@ PII 서비스 상태 확인.
 
 ---
 
+## 4.5 POST /pii/debug/nlp
+
+Swagger에서 한국어 NLP와 PII 탐지 중간 과정을 확인한다.
+운영 로그에 원문을 남기지 않으며, 디버깅 요청에 대한 응답으로만 형태소 토큰과 탐지 후보를 반환한다.
+
+확인 방법:
+
+```text
+1. uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+2. http://localhost:8000/docs 접속
+3. POST /api/v1/pii/debug/nlp 실행
+```
+
+요청 예시:
+
+```json
+{
+  "trace_id": "debug_001",
+  "tenant_id": "test_tenant",
+  "text": "저는 김철수입니다. 연락처는 010-1234-5678입니다.",
+  "language": "ko",
+  "include_tokens": true
+}
+```
+
+응답에서 확인할 항목:
+
+- `nlp_engine`: `kiwipiepy` 사용 여부. 로딩 실패 시 `regex_fallback`
+- `tokens`: Kiwi 형태소/POS 토큰
+- `recognizers`: PHONE, EMAIL, NAME, ADDRESS 등 recognizer별 원시 탐지 결과
+- `filtered_out_entities`: confidence threshold에서 제거된 후보
+- `merged_out_entities`: overlap merge에서 제거된 후보
+- `final_entities`: 실제 `/mask`에서 마스킹에 쓰일 최종 entity
+- `masked_preview`: 최종 entity 기준 마스킹 결과
+
+---
+
 ## 5. 탐지 대상
 
 ## 5.1 MVP 탐지 대상
@@ -223,6 +292,18 @@ PII 서비스 상태 확인.
 10. Risk level calculation
 11. Response generation
 ```
+
+한국어 이름 탐지는 단순히 `흔한 성 + 1~3글자`를 마스킹하지 않는다.
+`kiwipiepy` 기반 형태소 분석이 가능하면 품사 정보를 함께 보고, 다음 문맥 조건을 충족할 때만
+`NAME` confidence를 올린다.
+
+- 앞 문맥: `이름`, `성명`, `수령인`, `주문자`, `예금주`, `담당자`, `저는` 등
+- 뒤 문맥: `님`, `씨`, `입니다`, `이에요`, `예요` 등
+- 제외 문맥: `상품명`, `제품명`, `주문번호`, `주소`, `배송지`, `카드`, `은행`, `고객센터` 등
+
+주소 탐지는 지번 주소뿐 아니라 `서울 강남구 테헤란로 123, 4층` 같은 도로명 주소도 처리한다.
+마스킹은 문자열 replace가 아니라 탐지된 span 기준으로 수행해 동일한 값이 여러 번 나와도
+잘못된 위치를 치환하지 않는다.
 
 ---
 

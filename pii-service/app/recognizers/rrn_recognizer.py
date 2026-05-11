@@ -1,5 +1,5 @@
 import re
-from typing import List, Dict, Any
+from typing import Any, Dict, List
 
 from app.recognizers.base import BaseRecognizer
 
@@ -23,14 +23,16 @@ class RRNRecognizer(BaseRecognizer):
             normalized = self._normalize_rrn(value)
 
             if self._is_valid_rrn(normalized):
-                entities.append({
-                    "type": self.entity_type,
-                    "value": value,
-                    "start": match.start(),
-                    "end": match.end(),
-                    "confidence": 0.99,
-                    "detector": "regex",
-                })
+                entities.append(
+                    {
+                        "type": self.entity_type,
+                        "value": value,
+                        "start": match.start(),
+                        "end": match.end(),
+                        "confidence": 0.99,
+                        "detector": "regex",
+                    }
+                )
 
         return entities
 

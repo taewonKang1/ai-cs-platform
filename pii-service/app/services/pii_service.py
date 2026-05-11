@@ -1,52 +1,34 @@
 import re
-import uuid
-from typing import List, Dict, Any, Optional
-from presidio_analyzer import AnalyzerEngine
-from presidio_anonymizer import AnonymizerEngine
-from presidio_analyzer.nlp_engine import NlpEngineProvider
-import spacy
+from typing import Any, Dict, List
 
+from app.core.config import settings
+from app.nlp.korean_context import get_korean_context_analyzer
+from app.recognizers.address_recognizer import AddressRecognizer
+from app.recognizers.base import BaseRecognizer
+from app.recognizers.card_recognizer import CardRecognizer
+from app.recognizers.email_recognizer import EmailRecognizer
+from app.recognizers.name_recognizer import NameRecognizer
+from app.recognizers.phone_recognizer import PhoneRecognizer
+from app.recognizers.rrn_recognizer import RRNRecognizer
 from app.schemas.pii import (
-    MaskRequest,
-    MaskResponse,
+    DebugEntity,
     DetectRequest,
     DetectResponse,
+    MaskRequest,
+    MaskResponse,
+    NLPDebugRequest,
+    NLPDebugResponse,
+    NLPToken,
+    PIIEntity,
+    RecognizerDebugResult,
     TestPatternRequest,
     TestPatternResponse,
-    PIIEntity,
 )
-from app.recognizers.base import BaseRecognizer
-from app.recognizers.phone_recognizer import PhoneRecognizer
-from app.recognizers.email_recognizer import EmailRecognizer
-from app.recognizers.rrn_recognizer import RRNRecognizer
-from app.recognizers.card_recognizer import CardRecognizer
-from app.recognizers.address_recognizer import AddressRecognizer
-from app.recognizers.name_recognizer import NameRecognizer
-from app.core.config import settings
 
 
 class PIIService:
     def __init__(self):
-        # Initialize NLP engine with Korean support (optional)
-        nlp_engine = None
-        try:
-            import spacy
-            spacy.load("ko_core_news_sm")
-            nlp_configuration = {
-                "nlp_engine_name": "spacy",
-                "models": [{"lang_code": "ko", "model_name": "ko_core_news_sm"}],
-            }
-            provider = NlpEngineProvider(nlp_configuration=nlp_configuration)
-            nlp_engine = provider.create_engine()
-        except (OSError, ImportError):
-            # NLP not available, continue without it
-            pass
-
-        # Initialize Presidio engines
-        self.analyzer = AnalyzerEngine(nlp_engine=nlp_engine) if nlp_engine else AnalyzerEngine()
-        self.anonymizer = AnonymizerEngine()
-
-        # Custom recognizers
+        self.korean_nlp = get_korean_context_analyzer()
         self.recognizers: List[BaseRecognizer] = [
             PhoneRecognizer(),
             EmailRecognizer(),
@@ -56,29 +38,33 @@ class PIIService:
             NameRecognizer(),
         ]
 
-        # Entity counter for unique masks
-        self.entity_counters: Dict[str, int] = {}
-
     async def mask_text(self, request: MaskRequest) -> MaskResponse:
         """Mask personal information in text"""
         # Validate input
         if len(request.text) > settings.max_text_length:
-            raise ValueError(f"Text too long: max {settings.max_text_length} characters")
+            raise ValueError(
+                f"Text too long: max {settings.max_text_length} characters"
+            )
 
         # Detect entities
         entities = await self._detect_entities(request)
 
-        # Generate masked text
-        masked_text = request.text
+        # Generate masked text from original spans so repeated values do not
+        # replace the wrong occurrence.
+        masked_text_parts = []
+        last_index = 0
         masked_entities = []
+        mask_counters: Dict[str, int] = {}
 
-        for entity in entities:
-            mask_token = self._generate_mask_token(entity["type"])
-            masked_text = masked_text.replace(entity["value"], mask_token, 1)
+        for entity in sorted(entities, key=lambda x: x["start"]):
+            mask_token = self._generate_mask_token(entity["type"], mask_counters)
+            masked_text_parts.append(request.text[last_index : entity["start"]])
+            masked_text_parts.append(mask_token)
+            last_index = entity["end"]
             masked_entities.append(
                 PIIEntity(
                     type=entity["type"],
-                    value=entity["value"],  # Only for internal use
+                    value=entity["value"],
                     mask=mask_token,
                     start=entity["start"],
                     end=entity["end"],
@@ -86,6 +72,9 @@ class PIIService:
                     detector=entity["detector"],
                 )
             )
+
+        masked_text_parts.append(request.text[last_index:])
+        masked_text = "".join(masked_text_parts)
 
         # Calculate risk level
         risk_level = self._calculate_risk_level(entities)
@@ -102,7 +91,9 @@ class PIIService:
         """Detect personal information without masking"""
         # Validate input
         if len(request.text) > settings.max_text_length:
-            raise ValueError(f"Text too long: max {settings.max_text_length} characters")
+            raise ValueError(
+                f"Text too long: max {settings.max_text_length} characters"
+            )
 
         # Detect entities
         entities = await self._detect_entities(request)
@@ -110,22 +101,82 @@ class PIIService:
         # Calculate risk level
         risk_level = self._calculate_risk_level(entities)
 
+        mask_counters: Dict[str, int] = {}
         return DetectResponse(
             trace_id=request.trace_id,
             has_pii=len(entities) > 0,
             risk_level=risk_level,
             entities=[
                 PIIEntity(
-                    type=entity.type,
+                    type=entity["type"],
                     value=None,  # Don't expose original value
-                    mask=self._generate_mask_token(entity.type),
-                    start=entity.start,
-                    end=entity.end,
-                    confidence=entity.confidence,
-                    detector=entity.detector,
+                    mask=self._generate_mask_token(entity["type"], mask_counters),
+                    start=entity["start"],
+                    end=entity["end"],
+                    confidence=entity["confidence"],
+                    detector=entity["detector"],
                 )
                 for entity in entities
             ],
+        )
+
+    async def debug_nlp(self, request: NLPDebugRequest) -> NLPDebugResponse:
+        """Return step-by-step NLP and recognizer results for Swagger debugging."""
+        if len(request.text) > settings.max_text_length:
+            raise ValueError(
+                f"Text too long: max {settings.max_text_length} characters"
+            )
+
+        pipeline = self._build_detection_pipeline(request)
+        tokens = []
+        if request.include_tokens and request.language == "ko":
+            tokens = [
+                NLPToken(
+                    form=token.form,
+                    tag=token.tag,
+                    start=token.start,
+                    end=token.end,
+                )
+                for token in self.korean_nlp.tokenize(request.text)
+            ]
+
+        masked_preview = self._mask_text_preview(
+            request.text, pipeline["final_entities"]
+        )
+
+        return NLPDebugResponse(
+            trace_id=request.trace_id,
+            language=request.language,
+            nlp_engine=self.korean_nlp.engine_name,
+            tokens=tokens,
+            recognizers=[
+                RecognizerDebugResult(
+                    recognizer=result["recognizer"],
+                    entity_type=result["entity_type"],
+                    enabled=result["enabled"],
+                    skipped_reason=result["skipped_reason"],
+                    entities=[
+                        self._to_debug_entity(entity) for entity in result["entities"]
+                    ],
+                )
+                for result in pipeline["recognizers"]
+            ],
+            raw_entities=[
+                self._to_debug_entity(entity) for entity in pipeline["raw_entities"]
+            ],
+            filtered_out_entities=[
+                self._to_debug_entity(entity)
+                for entity in pipeline["filtered_out_entities"]
+            ],
+            merged_out_entities=[
+                self._to_debug_entity(entity)
+                for entity in pipeline["merged_out_entities"]
+            ],
+            final_entities=[
+                self._to_debug_entity(entity) for entity in pipeline["final_entities"]
+            ],
+            masked_preview=masked_preview,
+            risk_level=self._calculate_risk_level(pipeline["final_entities"]),
         )
 
     async def test_pattern(self, request: TestPatternRequest) -> TestPatternResponse:
@@ -139,56 +190,114 @@ class PIIService:
 
     async def _detect_entities(self, request) -> List[Dict[str, Any]]:
         """Detect PII entities using custom recognizers and NLP"""
+        return self._build_detection_pipeline(request)["final_entities"]
+
+    def _build_detection_pipeline(self, request) -> Dict[str, Any]:
+        """Run recognizers and keep intermediate results for debug responses."""
         entities = []
+        recognizer_results = []
+        options = getattr(request, "options", None) or {}
+        recognizer_context = {
+            "language": request.language,
+            "tenant_id": request.tenant_id,
+            "korean_nlp": self.korean_nlp,
+        }
 
         # Use custom recognizers
         for recognizer in self.recognizers:
-            recognizer_entities = recognizer.recognize(
-                request.text,
-                context={"language": request.language, "tenant_id": request.tenant_id}
+            enabled = self._is_entity_enabled(recognizer.entity_type, options)
+            skipped_reason = None
+            recognizer_entities = []
+            if not enabled:
+                skipped_reason = "disabled_by_options"
+            else:
+                recognizer_entities = recognizer.recognize(
+                    request.text,
+                    context=recognizer_context,
+                )
+                entities.extend(recognizer_entities)
+            recognizer_results.append(
+                {
+                    "recognizer": recognizer.__class__.__name__,
+                    "entity_type": recognizer.entity_type,
+                    "enabled": enabled,
+                    "skipped_reason": skipped_reason,
+                    "entities": recognizer_entities,
+                }
             )
-            entities.extend(recognizer_entities)
-
-        # Use Presidio NLP analyzer for additional entities (disabled for now)
-        # if hasattr(self.analyzer, 'nlp_engine') and self.analyzer.nlp_engine and request.language == "ko":
-        #     presidio_results = self.analyzer.analyze(
-        #         text=request.text,
-        #         language="ko",
-        #         entities=["PERSON", "LOCATION"]  # Only use for PERSON and LOCATION, avoid conflicts
-        #     )
-        #     for result in presidio_results:
-        #         # Only add if confidence is high enough and not overlapping with custom
-        #         if result.score > 0.7:
-        #             entity = {
-        #                 "type": result.entity_type,
-        #                 "value": request.text[result.start:result.end],
-        #                 "start": result.start,
-        #                 "end": result.end,
-        #                 "confidence": result.score,
-        #                 "detector": "PresidioNLP"
-        #             }
-        #             entities.append(entity)
 
         # Custom patterns
-        if hasattr(request, 'custom_patterns') and request.custom_patterns:
-            for pattern_config in request.custom_patterns:
-                custom_entities = self._detect_custom_pattern(
-                    request.text, pattern_config
+        if hasattr(request, "custom_patterns") and request.custom_patterns:
+            for index, pattern_config in enumerate(request.custom_patterns, start=1):
+                entity_type = self._pattern_value(
+                    pattern_config, "entity_type", "CUSTOM"
                 )
-                entities.extend(custom_entities)
+                enabled = self._is_entity_enabled(entity_type, options)
+                skipped_reason = None
+                custom_entities = []
+                if not enabled:
+                    skipped_reason = "disabled_by_options"
+                else:
+                    custom_entities = self._detect_custom_pattern(
+                        request.text, pattern_config
+                    )
+                    entities.extend(custom_entities)
+                recognizer_results.append(
+                    {
+                        "recognizer": f"CustomPatternRecognizer#{index}",
+                        "entity_type": entity_type,
+                        "enabled": enabled,
+                        "skipped_reason": skipped_reason,
+                        "entities": custom_entities,
+                    }
+                )
 
-        # Merge overlapping entities
-        entities = self._merge_entities(entities)
+        raw_entities = list(entities)
+        filtered_entities = [e for e in raw_entities if e["confidence"] > 0.5]
+        filtered_out_entities = [e for e in raw_entities if e["confidence"] <= 0.5]
+        final_entities = self._merge_entities(filtered_entities)
+        merged_out_entities = [
+            entity for entity in filtered_entities if entity not in final_entities
+        ]
 
-        # Filter low confidence entities
-        entities = [e for e in entities if e["confidence"] > 0.5]
+        return {
+            "recognizers": recognizer_results,
+            "raw_entities": raw_entities,
+            "filtered_out_entities": filtered_out_entities,
+            "merged_out_entities": merged_out_entities,
+            "final_entities": final_entities,
+        }
 
-        return entities
+    def _mask_text_preview(self, text: str, entities: List[Dict[str, Any]]) -> str:
+        masked_text_parts = []
+        last_index = 0
+        mask_counters: Dict[str, int] = {}
 
-    def _detect_custom_pattern(self, text: str, pattern_config: Dict[str, Any]) -> List[Dict[str, Any]]:
+        for entity in sorted(entities, key=lambda x: x["start"]):
+            mask_token = self._generate_mask_token(entity["type"], mask_counters)
+            masked_text_parts.append(text[last_index : entity["start"]])
+            masked_text_parts.append(mask_token)
+            last_index = entity["end"]
+
+        masked_text_parts.append(text[last_index:])
+        return "".join(masked_text_parts)
+
+    def _to_debug_entity(self, entity: Dict[str, Any]) -> DebugEntity:
+        return DebugEntity(
+            type=entity["type"],
+            value=entity["value"],
+            start=entity["start"],
+            end=entity["end"],
+            confidence=entity["confidence"],
+            detector=entity["detector"],
+        )
+
+    def _detect_custom_pattern(
+        self, text: str, pattern_config: Dict[str, Any]
+    ) -> List[Dict[str, Any]]:
         """Detect using custom regex pattern"""
-        pattern = pattern_config.get("pattern", "")
-        entity_type = pattern_config.get("entity_type", "CUSTOM")
+        pattern = self._pattern_value(pattern_config, "pattern", "")
+        entity_type = self._pattern_value(pattern_config, "entity_type", "CUSTOM")
 
         try:
             regex = re.compile(pattern)
@@ -196,46 +305,92 @@ class PIIService:
 
             entities = []
             for match in matches:
-                entities.append({
-                    "type": entity_type,
-                    "value": match.group(),
-                    "start": match.start(),
-                    "end": match.end(),
-                    "confidence": 0.95,
-                    "detector": "custom_regex",
-                })
+                entities.append(
+                    {
+                        "type": entity_type,
+                        "value": match.group(),
+                        "start": match.start(),
+                        "end": match.end(),
+                        "confidence": 0.95,
+                        "detector": "custom_regex",
+                    }
+                )
 
             return entities
         except re.error:
             return []
 
     def _merge_entities(self, entities: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Merge overlapping entities, preferring longer ones"""
+        """Merge overlapping entities, preferring longer and more sensitive ones."""
         if not entities:
             return entities
 
-        # Sort by start position, then by length (longer first)
-        entities.sort(key=lambda x: (x["start"], -(x["end"] - x["start"])))
-
-        merged = []
-        for entity in entities:
-            # Check for overlap with last merged entity
-            if merged and entity["start"] < merged[-1]["end"]:
-                # Overlap: keep the longer one
-                if (entity["end"] - entity["start"]) > (merged[-1]["end"] - merged[-1]["start"]):
-                    merged[-1] = entity
-            else:
+        merged: List[Dict[str, Any]] = []
+        for entity in sorted(entities, key=lambda x: (x["start"], x["end"])):
+            overlaps = [
+                existing
+                for existing in merged
+                if max(entity["start"], existing["start"])
+                < min(entity["end"], existing["end"])
+            ]
+            if not overlaps:
                 merged.append(entity)
+                continue
 
-        return merged
+            if all(
+                self._entity_rank(entity) > self._entity_rank(existing)
+                for existing in overlaps
+            ):
+                merged = [existing for existing in merged if existing not in overlaps]
+                merged.append(entity)
+            else:
+                continue
 
-    def _generate_mask_token(self, entity_type: str) -> str:
+        return sorted(merged, key=lambda x: x["start"])
+
+    def _entity_rank(self, entity: Dict[str, Any]) -> tuple:
+        length = entity["end"] - entity["start"]
+        sensitivity = {
+            "RRN": 100,
+            "CARD": 90,
+            "ACCOUNT": 80,
+            "ADDRESS": 70,
+            "PHONE": 60,
+            "EMAIL": 60,
+            "NAME": 50,
+        }.get(entity["type"], 40)
+        return (length, entity["confidence"], sensitivity)
+
+    def _generate_mask_token(self, entity_type: str, counters: Dict[str, int]) -> str:
         """Generate unique mask token"""
-        if entity_type not in self.entity_counters:
-            self.entity_counters[entity_type] = 0
+        if entity_type not in counters:
+            counters[entity_type] = 0
 
-        self.entity_counters[entity_type] += 1
-        return f"[{entity_type}_{self.entity_counters[entity_type]}]"
+        counters[entity_type] += 1
+        return f"[{entity_type}_{counters[entity_type]}]"
+
+    def _is_entity_enabled(self, entity_type: str, options: Dict[str, bool]) -> bool:
+        option_name = {
+            "NAME": "mask_name",
+            "PHONE": "mask_phone",
+            "EMAIL": "mask_email",
+            "ADDRESS": "mask_address",
+            "RRN": "mask_rrn",
+            "CARD": "mask_card",
+            "ACCOUNT": "mask_account",
+            "ORDER_ID": "mask_order_id",
+            "TRACKING_NO": "mask_tracking_no",
+            "DELIVERY_SECRET": "mask_delivery_secret",
+        }.get(entity_type)
+
+        if option_name and option_name in options:
+            return bool(options[option_name])
+        return True
+
+    def _pattern_value(self, pattern_config: Any, key: str, default: Any = None) -> Any:
+        if isinstance(pattern_config, dict):
+            return pattern_config.get(key, default)
+        return getattr(pattern_config, key, default)
 
     def _calculate_risk_level(self, entities: List[Dict[str, Any]]) -> str:
         """Calculate risk level based on detected entities"""

@@ -1,5 +1,5 @@
 import re
-from typing import List, Dict, Any
+from typing import Any, Dict, List
 
 from app.recognizers.base import BaseRecognizer
 
@@ -23,14 +23,16 @@ class CardRecognizer(BaseRecognizer):
             normalized = self._normalize_card(value)
 
             if self._is_valid_card(normalized):
-                entities.append({
-                    "type": self.entity_type,
-                    "value": value,
-                    "start": match.start(),
-                    "end": match.end(),
-                    "confidence": 0.95,
-                    "detector": "regex_luhn",
-                })
+                entities.append(
+                    {
+                        "type": self.entity_type,
+                        "value": value,
+                        "start": match.start(),
+                        "end": match.end(),
+                        "confidence": 0.95,
+                        "detector": "regex_luhn",
+                    }
+                )
 
         return entities
 

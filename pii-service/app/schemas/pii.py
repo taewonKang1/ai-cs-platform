@@ -1,10 +1,13 @@
-from typing import List, Optional, Dict, Any
+from typing import Any, Dict, List, Optional
+
 from pydantic import BaseModel, Field
 
 
 class PIIEntity(BaseModel):
     type: str = Field(..., description="Entity type (e.g., PHONE, EMAIL)")
-    value: Optional[str] = Field(None, description="Original value (for internal use only)")
+    value: Optional[str] = Field(
+        None, description="Original value (for internal use only)"
+    )
     mask: str = Field(..., description="Mask token (e.g., [PHONE_1])")
     start: int = Field(..., description="Start position in text")
     end: int = Field(..., description="End position in text")
@@ -20,9 +23,7 @@ class MaskRequest(BaseModel):
     custom_patterns: Optional[List[Dict[str, Any]]] = Field(
         None, description="Custom regex patterns"
     )
-    options: Optional[Dict[str, bool]] = Field(
-        None, description="Masking options"
-    )
+    options: Optional[Dict[str, bool]] = Field(None, description="Masking options")
 
 
 class MaskResponse(BaseModel):
@@ -60,3 +61,57 @@ class TestPatternRequest(BaseModel):
 class TestPatternResponse(BaseModel):
     matches: List[str] = Field(..., description="Matched strings")
     valid: bool = Field(..., description="Whether pattern is valid")
+
+
+class NLPDebugRequest(MaskRequest):
+    include_tokens: bool = Field(
+        True, description="Whether to include Korean NLP tokens in the response"
+    )
+
+
+class NLPToken(BaseModel):
+    form: str = Field(..., description="Token surface form")
+    tag: str = Field(..., description="Korean POS tag or fallback tag")
+    start: int = Field(..., description="Start position in text")
+    end: int = Field(..., description="End position in text")
+
+
+class DebugEntity(BaseModel):
+    type: str = Field(..., description="Entity type")
+    value: str = Field(..., description="Matched value")
+    start: int = Field(..., description="Start position in text")
+    end: int = Field(..., description="End position in text")
+    confidence: float = Field(..., description="Detection confidence (0-1)")
+    detector: str = Field(..., description="Detector used")
+
+
+class RecognizerDebugResult(BaseModel):
+    recognizer: str = Field(..., description="Recognizer class name")
+    entity_type: str = Field(..., description="Entity type handled by recognizer")
+    enabled: bool = Field(..., description="Whether recognizer was enabled by options")
+    skipped_reason: Optional[str] = Field(None, description="Reason when skipped")
+    entities: List[DebugEntity] = Field(..., description="Raw recognizer results")
+
+
+class NLPDebugResponse(BaseModel):
+    trace_id: str = Field(..., description="Unique trace identifier")
+    language: str = Field(..., description="Language code")
+    nlp_engine: str = Field(..., description="Korean NLP engine used")
+    tokens: List[NLPToken] = Field(..., description="Korean NLP tokens")
+    recognizers: List[RecognizerDebugResult] = Field(
+        ..., description="Raw results by recognizer"
+    )
+    raw_entities: List[DebugEntity] = Field(
+        ..., description="Entities before confidence filtering and overlap merge"
+    )
+    filtered_out_entities: List[DebugEntity] = Field(
+        ..., description="Entities removed by the confidence threshold"
+    )
+    merged_out_entities: List[DebugEntity] = Field(
+        ..., description="Entities removed by overlap merge"
+    )
+    final_entities: List[DebugEntity] = Field(
+        ..., description="Entities that will be used for masking"
+    )
+    masked_preview: str = Field(..., description="Masked text preview")
+    risk_level: str = Field(..., description="Risk level after final entity merge")
