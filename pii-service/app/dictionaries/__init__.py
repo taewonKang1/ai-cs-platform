@@ -1,0 +1,1 @@
+"""Static Korean PII dictionaries."""

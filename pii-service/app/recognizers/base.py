@@ -6,6 +6,7 @@ class BaseRecognizer(ABC):
     """Base class for PII recognizers"""
 
     entity_type: str
+    stage: str = "stage1_strong_pattern"
 
     @abstractmethod
     def recognize(self, text: str, context: Dict[str, Any]) -> List[Dict[str, Any]]:

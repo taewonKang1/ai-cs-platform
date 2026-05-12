@@ -175,3 +175,165 @@ def test_debug_nlp_endpoint_returns_pipeline_steps(client):
     assert any(entity["type"] == "PHONE" for entity in data["final_entities"])
     assert "[NAME_1]" in data["masked_preview"]
     assert "[PHONE_1]" in data["masked_preview"]
+
+
+def test_mask_extended_korean_identifiers(client):
+    request_data = {
+        "trace_id": "test_009",
+        "tenant_id": "test_tenant",
+        "text": (
+            "농협 계좌 302-1234-5678-90로 입금해주세요. "
+            "사업자등록번호 220-81-62517, 여권번호 M12345678, "
+            "운전면허번호 12-34-567890-12, 송장번호 123456789012, "
+            "주문번호 20260509-1234, 회원번호 MBR-KR-123456, "
+            "카톡 ID cs_user, 공동현관 비번 1234입니다."
+        ),
+        "language": "ko",
+    }
+
+    response = client.post("/api/v1/pii/mask", json=request_data)
+    assert response.status_code == 200
+
+    data = response.json()
+    entity_types = {entity["type"] for entity in data["entities"]}
+    assert {
+        "BANK",
+        "ACCOUNT",
+        "BUSINESS_NO",
+        "PASSPORT",
+        "DRIVER_LICENSE",
+        "TRACKING_NO",
+        "ORDER_ID",
+        "MEMBER_ID",
+        "KAKAO_ID",
+        "DELIVERY_SECRET",
+    }.issubset(entity_types)
+    assert "[ACCOUNT_1]" in data["masked_text"]
+    assert "[DELIVERY_SECRET_1]" in data["masked_text"]
+    assert data["failed_closed"] is False
+    assert data["risk_level"] == "high"
+
+
+def test_paranoid_mode_masks_spelled_phone_without_fail_closed(client):
+    request_data = {
+        "trace_id": "test_010",
+        "tenant_id": "test_tenant",
+        "text": "제 번호는 공일공 일이삼사 오육칠팔입니다.",
+        "language": "ko",
+        "options": {"mode": "paranoid"},
+    }
+
+    response = client.post("/api/v1/pii/mask", json=request_data)
+    assert response.status_code == 200
+
+    data = response.json()
+    assert "[PHONE_1]" in data["masked_text"]
+    assert data["failed_closed"] is False
+    assert any(entity["type"] == "PHONE" for entity in data["entities"])
+
+
+def test_second_pass_fail_closed_masks_residual_pii(client):
+    request_data = {
+        "trace_id": "test_011",
+        "tenant_id": "test_tenant",
+        "text": "제 번호는 공일공 일이삼사 오육칠팔입니다.",
+        "language": "ko",
+    }
+
+    response = client.post("/api/v1/pii/mask", json=request_data)
+    assert response.status_code == 200
+
+    data = response.json()
+    assert "[PHONE_1]" in data["masked_text"]
+    assert data["failed_closed"] is True
+    assert data["risk_level"] == "high"
+    assert any(entity["type"] == "PHONE" for entity in data["residual_entities"])
+
+
+def test_debug_nlp_includes_filter_reason(client):
+    request_data = {
+        "trace_id": "debug_002",
+        "tenant_id": "test_tenant",
+        "text": "고객번호 123456 확인해주세요.",
+        "language": "ko",
+        "options": {"mode": "paranoid"},
+    }
+
+    response = client.post("/api/v1/pii/debug/nlp", json=request_data)
+    assert response.status_code == 200
+
+    data = response.json()
+    assert any(entity["reason"] for entity in data["final_entities"])
+    assert any(result["stage"] for result in data["recognizers"])
+
+
+def test_empty_custom_pattern_does_not_mask_every_character(client):
+    request_data = {
+        "trace_id": "custom_001",
+        "tenant_id": "test_tenant",
+        "text": "오늘 날씨가 좋습니다.",
+        "language": "ko",
+        "custom_patterns": [{"entity_type": "CUSTOM", "pattern": ""}],
+    }
+
+    response = client.post("/api/v1/pii/mask", json=request_data)
+    assert response.status_code == 200
+
+    data = response.json()
+    assert data["has_pii"] is False
+    assert data["masked_text"] == request_data["text"]
+    assert "[CUSTOM_" not in data["masked_text"]
+
+
+def test_single_character_custom_pattern_is_ignored_by_default(client):
+    request_data = {
+        "trace_id": "custom_002",
+        "tenant_id": "test_tenant",
+        "text": "오늘 날씨가 좋습니다.",
+        "language": "ko",
+        "custom_patterns": [{"entity_type": "CUSTOM", "pattern": "."}],
+    }
+
+    response = client.post("/api/v1/pii/mask", json=request_data)
+    assert response.status_code == 200
+
+    data = response.json()
+    assert data["has_pii"] is False
+    assert data["masked_text"] == request_data["text"]
+    assert "[CUSTOM_" not in data["masked_text"]
+
+
+def test_valid_custom_pattern_still_masks_target_value(client):
+    request_data = {
+        "trace_id": "custom_003",
+        "tenant_id": "test_tenant",
+        "text": "외부 티켓 번호는 TICKET-20260512 입니다.",
+        "language": "ko",
+        "custom_patterns": [{"entity_type": "CUSTOM", "pattern": r"TICKET-\d{8}"}],
+    }
+
+    response = client.post("/api/v1/pii/mask", json=request_data)
+    assert response.status_code == 200
+
+    data = response.json()
+    assert data["has_pii"] is True
+    assert "[CUSTOM_1]" in data["masked_text"]
+    assert "TICKET-20260512" not in data["masked_text"]
+
+
+def test_test_pattern_rejects_empty_or_zero_width_patterns(client):
+    for pattern in ("", r".*?"):
+        response = client.post(
+            "/api/v1/pii/test-pattern",
+            json={
+                "tenant_id": "test_tenant",
+                "entity_type": "CUSTOM",
+                "pattern": pattern,
+                "test_text": "안녕하세요",
+            },
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["valid"] is False
+        assert data["matches"] == []
+        assert data["error"]

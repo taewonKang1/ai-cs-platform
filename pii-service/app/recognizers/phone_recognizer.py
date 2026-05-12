@@ -13,11 +13,11 @@ class PhoneRecognizer(BaseRecognizer):
         # Korean phone number patterns
         self.patterns = [
             # Mobile: 010-1234-5678, 010 1234 5678, 01012345678
-            r"010[-\s]?\d{4}[-\s]?\d{4}",
+            r"(?<!\d)010[-\s]?\d{4}[-\s]?\d{4}(?!\d)",
             # Landline: 02-123-4567, 031-123-4567, etc.
-            r"0[2-7][0-9]?[-\s]?\d{3,4}[-\s]?\d{4}",
+            r"(?<!\d)0[2-7][0-9]?[-\s]?\d{3,4}[-\s]?\d{4}(?!\d)",
             # International format: +82-10-1234-5678
-            r"\b\+82[-\s]?10[-\s]?\d{4}[-\s]?\d{4}\b",
+            r"(?<!\d)\+82[-\s]?10[-\s]?\d{4}[-\s]?\d{4}(?!\d)",
         ]
         self.compiled_patterns = [re.compile(p) for p in self.patterns]
 

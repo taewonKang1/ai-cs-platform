@@ -72,10 +72,22 @@ pii-service/
 │  ├─ api/
 │  ├─ schemas/
 │  ├─ services/
-│  ├─ recognizers/
-│  ├─ validators/
 │  ├─ dictionaries/
 │  ├─ nlp/
+│  ├─ recognizers/
+│  │  ├─ base.py
+│  │  ├─ context.py
+│  │  ├─ registry.py
+│  │  ├─ phone_recognizer.py
+│  │  ├─ email_recognizer.py
+│  │  ├─ rrn_recognizer.py
+│  │  ├─ card_recognizer.py
+│  │  ├─ name_recognizer.py
+│  │  ├─ address_recognizer.py
+│  │  ├─ financial_recognizers.py
+│  │  ├─ identity_recognizers.py
+│  │  ├─ commerce_recognizers.py
+│  │  └─ high_recall_recognizer.py
 │  └─ tests/
 ├─ pyproject.toml
 ├─ uv.lock
@@ -281,16 +293,18 @@ Swagger에서 한국어 NLP와 PII 탐지 중간 과정을 확인한다.
 
 ```text
 1. Request validation
-2. Text normalization
-3. Regex recognizers
-4. Checksum validators
-5. Context recognizers
+2. Stage 1: strong regex + checksum recognizers
+3. Stage 2: Korean domain dictionaries and context recognizers
+4. Stage 3: Korean NLP/NER-assisted recognizers
+5. Stage 4: high-recall suspicious pattern recognizers in paranoid mode
 6. Tenant custom patterns
-7. Korean NLP/NER recognizers
-8. Entity overlap merge
-9. Mask token generation
-10. Risk level calculation
-11. Response generation
+7. Confidence filtering with debug reasons
+8. Entity overlap merge with debug reasons
+9. Mask token generation by original spans
+10. Post-mask paranoid second pass
+11. Fail-closed response when residual PII is found
+12. Risk level calculation
+13. Response generation
 ```
 
 한국어 이름 탐지는 단순히 `흔한 성 + 1~3글자`를 마스킹하지 않는다.
@@ -304,6 +318,40 @@ Swagger에서 한국어 NLP와 PII 탐지 중간 과정을 확인한다.
 주소 탐지는 지번 주소뿐 아니라 `서울 강남구 테헤란로 123, 4층` 같은 도로명 주소도 처리한다.
 마스킹은 문자열 replace가 아니라 탐지된 span 기준으로 수행해 동일한 값이 여러 번 나와도
 잘못된 위치를 치환하지 않는다.
+
+추가 recognizer:
+
+| Entity | 방식 |
+|---|---|
+| ACCOUNT | 은행/계좌 문맥 + 계좌형 숫자 패턴 |
+| BANK | 은행명 사전 + 계좌/입금/환불 문맥 |
+| BUSINESS_NO | 사업자등록번호 regex + checksum |
+| PASSPORT | 여권번호 regex + 여권 문맥 |
+| DRIVER_LICENSE | 운전면허번호 regex + 면허 문맥 |
+| TRACKING_NO | 송장/택배 문맥 + 택배사 사전 + 10~14자리 숫자 |
+| ORDER_ID | 주문번호 label + tenant/custom-like identifier |
+| MEMBER_ID | 회원/고객번호 label + identifier |
+| KAKAO_ID | 카카오톡 ID label + identifier |
+| DELIVERY_SECRET | 공동현관/도어락/비밀번호 문맥 + 숫자 비밀번호 |
+
+`options.mode`를 `paranoid`로 주면 high-recall recognizer를 켠다.
+예를 들어 `공일공 일이삼사 오육칠팔`처럼 숫자를 한글로 쓴 전화번호를 전화/번호 문맥에서 탐지한다.
+
+```json
+{
+  "trace_id": "mask_001",
+  "tenant_id": "test_tenant",
+  "text": "제 번호는 공일공 일이삼사 오육칠팔입니다.",
+  "language": "ko",
+  "options": {
+    "mode": "paranoid"
+  }
+}
+```
+
+`/pii/mask`는 1차 마스킹 후 `paranoid` 모드로 `masked_text`를 다시 검사한다.
+2차 검사에서 잔여 PII가 발견되면 한 번 더 마스킹하고, 응답에 `failed_closed: true`와
+`residual_entities`를 포함한다. backend는 이 값이 true면 LLM 호출을 차단해야 한다.
 
 ---
 

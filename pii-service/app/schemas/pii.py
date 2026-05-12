@@ -13,6 +13,8 @@ class PIIEntity(BaseModel):
     end: int = Field(..., description="End position in text")
     confidence: float = Field(..., description="Detection confidence (0-1)")
     detector: str = Field(..., description="Detector used")
+    stage: Optional[str] = Field(None, description="Detection pipeline stage")
+    reason: Optional[str] = Field(None, description="Detection or filtering reason")
 
 
 class MaskRequest(BaseModel):
@@ -23,7 +25,7 @@ class MaskRequest(BaseModel):
     custom_patterns: Optional[List[Dict[str, Any]]] = Field(
         None, description="Custom regex patterns"
     )
-    options: Optional[Dict[str, bool]] = Field(None, description="Masking options")
+    options: Optional[Dict[str, Any]] = Field(None, description="Masking options")
 
 
 class MaskResponse(BaseModel):
@@ -32,6 +34,14 @@ class MaskResponse(BaseModel):
     has_pii: bool = Field(..., description="Whether PII was detected")
     risk_level: str = Field(..., description="Risk level: low, medium, high")
     entities: List[PIIEntity] = Field(..., description="Detected entities")
+    failed_closed: bool = Field(
+        False,
+        description="Whether the first masking pass left suspicious PII and downstream LLM calls should be blocked",
+    )
+    residual_entities: List[PIIEntity] = Field(
+        default_factory=list,
+        description="Entities found by the post-mask paranoid second pass",
+    )
 
 
 class DetectRequest(BaseModel):
@@ -42,6 +52,7 @@ class DetectRequest(BaseModel):
     custom_patterns: Optional[List[Dict[str, Any]]] = Field(
         None, description="Custom regex patterns"
     )
+    options: Optional[Dict[str, Any]] = Field(None, description="Detection options")
 
 
 class DetectResponse(BaseModel):
@@ -61,6 +72,7 @@ class TestPatternRequest(BaseModel):
 class TestPatternResponse(BaseModel):
     matches: List[str] = Field(..., description="Matched strings")
     valid: bool = Field(..., description="Whether pattern is valid")
+    error: Optional[str] = Field(None, description="Invalid pattern reason")
 
 
 class NLPDebugRequest(MaskRequest):
@@ -83,11 +95,14 @@ class DebugEntity(BaseModel):
     end: int = Field(..., description="End position in text")
     confidence: float = Field(..., description="Detection confidence (0-1)")
     detector: str = Field(..., description="Detector used")
+    stage: Optional[str] = Field(None, description="Detection pipeline stage")
+    reason: Optional[str] = Field(None, description="Detection or filtering reason")
 
 
 class RecognizerDebugResult(BaseModel):
     recognizer: str = Field(..., description="Recognizer class name")
     entity_type: str = Field(..., description="Entity type handled by recognizer")
+    stage: str = Field(..., description="Detection pipeline stage")
     enabled: bool = Field(..., description="Whether recognizer was enabled by options")
     skipped_reason: Optional[str] = Field(None, description="Reason when skipped")
     entities: List[DebugEntity] = Field(..., description="Raw recognizer results")
