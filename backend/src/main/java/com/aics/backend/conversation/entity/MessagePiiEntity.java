@@ -3,6 +3,7 @@ package com.aics.backend.conversation.entity;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Entity
 @Table(name = "message_pii_entity")
@@ -10,10 +11,10 @@ public class MessagePiiEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
-    private String id;
+    private UUID id;
 
     @Column(name = "message_id", nullable = false)
-    private String messageId;
+    private UUID messageId;
 
     @Column(name = "entity_type", nullable = false)
     private String entityType;
@@ -43,14 +44,14 @@ public class MessagePiiEntity {
     private LocalDateTime createdAt;
 
     // Getters and setters
-    public String getId() { return id; }
-    public void setId(String id) { this.id = id; }
+    public UUID getId() { return id; }
+    public void setId(UUID id) { this.id = id; }
 
-    public String getMessageId() { return messageId; }
-    public void setMessageId(String messageId) { this.messageId = messageId; }
+    public UUID getMessageId() { return messageId; }
+    public void setMessageId(UUID messageId) { this.messageId = messageId; }
 
     public String getEntityType() { return entityType; }
-    public void setEntityType(String entityType) { this.entityType = this.entityType; }
+    public void setEntityType(String entityType) { this.entityType = entityType; }
 
     public String getToken() { return token; }
     public void setToken(String token) { this.token = token; }

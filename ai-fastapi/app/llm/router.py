@@ -2,7 +2,6 @@ from app.core.config import get_settings
 from app.llm.base import BaseLLMProvider, LLMRequest, LLMResponse
 from app.llm.claude_provider import ClaudeProvider
 from app.llm.gemini_provider import GeminiProvider
-from app.llm.groq_provider import GroqProvider
 from app.llm.openai_provider import OpenAIProvider
 
 
@@ -10,9 +9,6 @@ def get_llm_provider(provider_name: str | None = None) -> BaseLLMProvider:
     settings = get_settings()
 
     selected_provider = (provider_name or settings.llm_provider).lower().strip()
-
-    if selected_provider == "groq":
-        return GroqProvider()
 
     if selected_provider == "openai":
         return OpenAIProvider()
@@ -25,7 +21,7 @@ def get_llm_provider(provider_name: str | None = None) -> BaseLLMProvider:
 
     raise ValueError(
         f"지원하지 않는 LLM_PROVIDER입니다: {selected_provider}. "
-        "사용 가능 값: groq, openai, gemini, claude"
+        "사용 가능 값: gemini, openai, claude"
     )
 
 

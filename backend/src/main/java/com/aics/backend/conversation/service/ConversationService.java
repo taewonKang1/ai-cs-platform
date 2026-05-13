@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class ConversationService {
@@ -21,7 +22,7 @@ public class ConversationService {
         this.messageRepository = messageRepository;
     }
 
-    public Conversation createConversation(String tenantId, String channel, String externalConversationId, String customerRef) {
+    public Conversation createConversation(UUID tenantId, String channel, String externalConversationId, String customerRef) {
         Conversation conversation = new Conversation();
         conversation.setTenantId(tenantId);
         conversation.setChannel(channel);
@@ -33,15 +34,15 @@ public class ConversationService {
         return conversationRepository.save(conversation);
     }
 
-    public Optional<Conversation> getConversation(String conversationId) {
+    public Optional<Conversation> getConversation(UUID conversationId) {
         return conversationRepository.findById(conversationId);
     }
 
-    public List<Conversation> getConversations(String tenantId) {
+    public List<Conversation> getConversations(UUID tenantId) {
         return conversationRepository.findByTenantId(tenantId);
     }
 
-    public ConversationMessage saveMessage(String conversationId, ConversationMessage.SenderType senderType,
+    public ConversationMessage saveMessage(UUID conversationId, ConversationMessage.SenderType senderType,
                                            String rawMessage, String maskedMessage, boolean hasPii, int piiCount, boolean aiGenerated) {
         ConversationMessage message = new ConversationMessage();
         message.setConversationId(conversationId);
@@ -55,18 +56,18 @@ public class ConversationService {
         return messageRepository.save(message);
     }
 
-    public List<ConversationMessage> getMessages(String conversationId) {
+    public List<ConversationMessage> getMessages(UUID conversationId) {
         return messageRepository.findByConversationIdOrderByCreatedAt(conversationId);
     }
 
-    public Conversation updateStatus(String conversationId, Conversation.ConversationStatus status) {
+    public Conversation updateStatus(UUID conversationId, Conversation.ConversationStatus status) {
         Conversation conversation = conversationRepository.findById(conversationId).orElseThrow();
         conversation.setStatus(status);
         conversation.setUpdatedAt(LocalDateTime.now());
         return conversationRepository.save(conversation);
     }
 
-    public Conversation handoff(String conversationId, String agentId) {
+    public Conversation handoff(UUID conversationId, String agentId) {
         Conversation conversation = conversationRepository.findById(conversationId).orElseThrow();
         conversation.setStatus(Conversation.ConversationStatus.HANDOFF);
         conversation.setAssignedAgentId(agentId);
@@ -74,7 +75,7 @@ public class ConversationService {
         return conversationRepository.save(conversation);
     }
 
-    public Conversation close(String conversationId) {
+    public Conversation close(UUID conversationId) {
         Conversation conversation = conversationRepository.findById(conversationId).orElseThrow();
         conversation.setStatus(Conversation.ConversationStatus.CLOSED);
         conversation.setUpdatedAt(LocalDateTime.now());

@@ -5,8 +5,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
-public interface TenantFeatureRepository extends JpaRepository<TenantFeature, String> {
-    List<TenantFeature> findByTenantId(String tenantId);
-    Optional<TenantFeature> findByTenantIdAndFeatureName(String tenantId, String featureName);
+public interface TenantFeatureRepository extends JpaRepository<TenantFeature, UUID> {
+    List<TenantFeature> findByTenantId(UUID tenantId);
+    Optional<TenantFeature> findByTenantIdAndFeatureName(UUID tenantId, String featureName);
 }

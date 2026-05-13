@@ -2,62 +2,142 @@ package com.aics.backend.apikey.service;
 
 import com.aics.backend.apikey.entity.TenantApiKey;
 import com.aics.backend.apikey.repository.TenantApiKeyRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class ApiKeyService {
 
-    private final TenantApiKeyRepository apiKeyRepository;
+    private static final Logger log = LoggerFactory.getLogger(ApiKeyService.class);
+    private static final String ACTIVE_API_KEY_CACHE_PREFIX = "apikey:active:";
+    private static final String CACHE_SEPARATOR = "|";
 
-    public ApiKeyService(TenantApiKeyRepository apiKeyRepository) {
+    private final TenantApiKeyRepository apiKeyRepository;
+    private final StringRedisTemplate redisTemplate;
+    private final Duration apiKeyCacheTtl;
+
+    public ApiKeyService(TenantApiKeyRepository apiKeyRepository,
+                         StringRedisTemplate redisTemplate,
+                         @Value("${aics.cache.api-key-ttl-seconds:300}") long apiKeyCacheTtlSeconds) {
         this.apiKeyRepository = apiKeyRepository;
+        this.redisTemplate = redisTemplate;
+        this.apiKeyCacheTtl = Duration.ofSeconds(apiKeyCacheTtlSeconds);
     }
 
-    public TenantApiKey createApiKey(String tenantId, String rawApiKey) {
+    public TenantApiKey createApiKey(UUID tenantId, String rawApiKey) {
         String hash = hashApiKey(rawApiKey);
         TenantApiKey apiKey = new TenantApiKey();
         apiKey.setTenantId(tenantId);
         apiKey.setApiKeyHash(hash);
         apiKey.setStatus(TenantApiKey.ApiKeyStatus.ACTIVE);
         apiKey.setCreatedAt(LocalDateTime.now());
-        return apiKeyRepository.save(apiKey);
+        TenantApiKey saved = apiKeyRepository.save(apiKey);
+        cacheActiveApiKey(hash, saved);
+        return saved;
     }
 
-    public List<TenantApiKey> getApiKeys(String tenantId) {
+    public List<TenantApiKey> getApiKeys(UUID tenantId) {
         return apiKeyRepository.findByTenantId(tenantId);
     }
 
     public Optional<TenantApiKey> validateApiKey(String rawApiKey) {
         String hash = hashApiKey(rawApiKey);
-        return apiKeyRepository.findByApiKeyHash(hash)
+        Optional<TenantApiKey> cached = readCachedActiveApiKey(hash);
+        if (cached.isPresent()) {
+            return cached;
+        }
+
+        Optional<TenantApiKey> activeApiKey = apiKeyRepository.findByApiKeyHash(hash)
                 .filter(key -> key.getStatus() == TenantApiKey.ApiKeyStatus.ACTIVE);
+        activeApiKey.ifPresent(key -> cacheActiveApiKey(hash, key));
+        return activeApiKey;
     }
 
-    public TenantApiKey suspendApiKey(String apiKeyId, String reason) {
+    public TenantApiKey suspendApiKey(UUID apiKeyId, String reason) {
         TenantApiKey apiKey = apiKeyRepository.findById(apiKeyId).orElseThrow();
         apiKey.setStatus(TenantApiKey.ApiKeyStatus.SUSPENDED);
         apiKey.setSuspendedReason(reason);
         apiKey.setSuspendedAt(LocalDateTime.now());
-        return apiKeyRepository.save(apiKey);
+        TenantApiKey saved = apiKeyRepository.save(apiKey);
+        evictActiveApiKey(apiKey.getApiKeyHash());
+        return saved;
     }
 
-    public TenantApiKey revokeApiKey(String apiKeyId) {
+    public TenantApiKey revokeApiKey(UUID apiKeyId) {
         TenantApiKey apiKey = apiKeyRepository.findById(apiKeyId).orElseThrow();
         apiKey.setStatus(TenantApiKey.ApiKeyStatus.REVOKED);
         apiKey.setRevokedAt(LocalDateTime.now());
-        return apiKeyRepository.save(apiKey);
+        TenantApiKey saved = apiKeyRepository.save(apiKey);
+        evictActiveApiKey(apiKey.getApiKeyHash());
+        return saved;
+    }
+
+    public String fingerprintApiKey(String rawApiKey) {
+        return hashApiKey(rawApiKey);
+    }
+
+    private Optional<TenantApiKey> readCachedActiveApiKey(String apiKeyHash) {
+        try {
+            String value = redisTemplate.opsForValue().get(ACTIVE_API_KEY_CACHE_PREFIX + apiKeyHash);
+            if (value == null || value.isBlank()) {
+                return Optional.empty();
+            }
+
+            String[] parts = value.split("\\" + CACHE_SEPARATOR, 2);
+            if (parts.length != 2) {
+                evictActiveApiKey(apiKeyHash);
+                return Optional.empty();
+            }
+
+            TenantApiKey apiKey = new TenantApiKey();
+            apiKey.setId(UUID.fromString(parts[0]));
+            apiKey.setTenantId(UUID.fromString(parts[1]));
+            apiKey.setApiKeyHash(apiKeyHash);
+            apiKey.setStatus(TenantApiKey.ApiKeyStatus.ACTIVE);
+            return Optional.of(apiKey);
+        } catch (RuntimeException e) {
+            log.warn("Redis API key cache read failed; falling back to database.", e);
+            return Optional.empty();
+        }
+    }
+
+    private void cacheActiveApiKey(String apiKeyHash, TenantApiKey apiKey) {
+        if (apiKey.getId() == null || apiKey.getTenantId() == null) {
+            return;
+        }
+
+        try {
+            String value = apiKey.getId() + CACHE_SEPARATOR + apiKey.getTenantId();
+            redisTemplate.opsForValue().set(ACTIVE_API_KEY_CACHE_PREFIX + apiKeyHash, value, apiKeyCacheTtl);
+        } catch (RuntimeException e) {
+            log.warn("Redis API key cache write failed.", e);
+        }
+    }
+
+    private void evictActiveApiKey(String apiKeyHash) {
+        try {
+            redisTemplate.delete(ACTIVE_API_KEY_CACHE_PREFIX + apiKeyHash);
+        } catch (RuntimeException e) {
+            log.warn("Redis API key cache eviction failed.", e);
+        }
     }
 
     private String hashApiKey(String rawApiKey) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] hash = md.digest(rawApiKey.getBytes());
+            byte[] hash = md.digest(rawApiKey.getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
             for (byte b : hash) {
                 sb.append(String.format("%02x", b));

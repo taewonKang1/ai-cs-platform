@@ -16,7 +16,7 @@ AI CS Platform의 AI/RAG 서버입니다.
 - `company_id` 기반 문서 검색
 - RAG 답변 생성
 - 상담원 연결 routing
-- Groq/OpenAI/Gemini/Claude provider 확장 구조
+- Gemini/OpenAI/Claude provider 확장 구조
 
 ---
 
@@ -28,7 +28,7 @@ AI CS Platform의 AI/RAG 서버입니다.
 - LangChain
 - Chroma
 - HuggingFace Embeddings
-- Groq LLM
+- Gemini LLM
 - Pydantic Settings
 
 ---
@@ -79,7 +79,6 @@ ai-fastapi/
 │   └─ llm/
 │       ├─ __init__.py
 │       ├─ base.py
-│       ├─ groq_provider.py
 │       ├─ openai_provider.py
 │       ├─ gemini_provider.py
 │       ├─ claude_provider.py
@@ -156,20 +155,16 @@ INTERNAL_API_KEY=dev-internal-key
 EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
 
 # LLM Provider
-# available values: groq, openai, gemini, claude
-LLM_PROVIDER=groq
+# available values: gemini, openai, claude
+LLM_PROVIDER=gemini
 
-# Groq
-GROQ_API_KEY=
-GROQ_MODEL=openai/gpt-oss-120b
+# Gemini
+GOOGLE_API_KEY=
+GEMINI_MODEL=gemini-2.5-flash
 
 # OpenAI - later
 OPENAI_API_KEY=
 OPENAI_MODEL=
-
-# Gemini - later
-GOOGLE_API_KEY=
-GEMINI_MODEL=
 
 # Claude - later
 ANTHROPIC_API_KEY=
@@ -500,8 +495,8 @@ Body:
       "score": 0.1
     }
   ],
-  "llmProvider": "groq",
-  "llmModel": "openai/gpt-oss-120b"
+  "llmProvider": "gemini",
+  "llmModel": "gemini-2.5-flash"
 }
 ```
 
@@ -578,7 +573,6 @@ Body:
 ```text
 app/llm/
 ├─ base.py
-├─ groq_provider.py
 ├─ openai_provider.py
 ├─ gemini_provider.py
 ├─ claude_provider.py
@@ -588,39 +582,33 @@ app/llm/
 현재 기본 provider:
 
 ```env
-LLM_PROVIDER=groq
+LLM_PROVIDER=gemini
 ```
 
-현재 추천 Groq 모델:
+현재 기본 Gemini 모델:
 
 ```env
-GROQ_MODEL=openai/gpt-oss-120b
-```
-
-비용 절약 테스트용:
-
-```env
-GROQ_MODEL=openai/gpt-oss-20b
+GEMINI_MODEL=gemini-2.5-flash
 ```
 
 ---
 
 ## 12. Provider 변경 방법
 
-### 12-1. Groq 사용
+### 12-1. Gemini 사용
 
 기본값입니다.
 
 ```env
-LLM_PROVIDER=groq
-GROQ_API_KEY=your_groq_api_key
-GROQ_MODEL=openai/gpt-oss-120b
+LLM_PROVIDER=gemini
+GOOGLE_API_KEY=your_google_api_key
+GEMINI_MODEL=gemini-2.5-flash
 ```
 
 필요 패키지:
 
 ```bash
-uv add langchain-groq langchain-core
+uv add langchain-google-genai
 ```
 
 이미 `pyproject.toml`과 `uv.lock`에 반영되어 있다면 다른 기기에서는 `uv sync`만 하면 됩니다.
@@ -652,32 +640,7 @@ git commit -m "Add OpenAI provider dependency"
 
 ---
 
-### 12-3. Gemini 사용
-
-패키지 추가:
-
-```bash
-uv add langchain-google-genai
-```
-
-`.env` 수정:
-
-```env
-LLM_PROVIDER=gemini
-GOOGLE_API_KEY=your_google_api_key
-GEMINI_MODEL=your_gemini_model
-```
-
-패키지 추가 후 commit:
-
-```bash
-git add pyproject.toml uv.lock
-git commit -m "Add Gemini provider dependency"
-```
-
----
-
-### 12-4. Claude 사용
+### 12-3. Claude 사용
 
 패키지 추가:
 
@@ -761,7 +724,7 @@ clone 후에는 일반적으로 아래 명령어들을 다시 실행하지 않�
 ```bash
 uv add fastapi
 uv add langchain-chroma
-uv add langchain-groq
+uv add langchain-google-genai
 uv add sentence-transformers
 ```
 
@@ -794,18 +757,12 @@ cp .env.example .env
 그 후 `.env` 파일을 열어 API 키를 입력합니다.
 
 ```env
-LLM_PROVIDER=groq
-GROQ_API_KEY=your_groq_api_key
-GROQ_MODEL=openai/gpt-oss-120b
+LLM_PROVIDER=gemini
+GOOGLE_API_KEY=your_google_api_key
+GEMINI_MODEL=gemini-2.5-flash
 ```
 
-API 키가 없으면 비워둘 수 있습니다.
-
-```env
-GROQ_API_KEY=
-```
-
-이 경우 실제 LLM 호출 대신 fallback 답변이 반환될 수 있습니다.
+Gemini 호출을 사용하려면 `GOOGLE_API_KEY`를 입력해야 합니다.
 
 ---
 
@@ -926,7 +883,7 @@ uv run python -c "from langchain_chroma import Chroma; print('chroma ok')"
 ```
 
 ```bash
-uv run python -c "from langchain_groq import ChatGroq; print('groq ok')"
+uv run python -c "from langchain_google_genai import ChatGoogleGenerativeAI; print('gemini ok')"
 ```
 
 ```bash

@@ -2,6 +2,7 @@ package com.aics.backend.audit.entity;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Entity
 @Table(name = "audit_log")
@@ -9,10 +10,10 @@ public class AuditLog {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
-    private String id;
+    private UUID id;
 
     @Column(name = "tenant_id")
-    private String tenantId;
+    private UUID tenantId;
 
     @Column(name = "actor_type", nullable = false)
     private String actorType;
@@ -39,11 +40,11 @@ public class AuditLog {
     private LocalDateTime createdAt;
 
     // Getters and setters
-    public String getId() { return id; }
-    public void setId(String id) { this.id = id; }
+    public UUID getId() { return id; }
+    public void setId(UUID id) { this.id = id; }
 
-    public String getTenantId() { return tenantId; }
-    public void setTenantId(String tenantId) { this.tenantId = tenantId; }
+    public UUID getTenantId() { return tenantId; }
+    public void setTenantId(UUID tenantId) { this.tenantId = tenantId; }
 
     public String getActorType() { return actorType; }
     public void setActorType(String actorType) { this.actorType = actorType; }

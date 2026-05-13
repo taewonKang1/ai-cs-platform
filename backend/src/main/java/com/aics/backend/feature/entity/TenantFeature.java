@@ -1,6 +1,7 @@
 package com.aics.backend.feature.entity;
 
 import jakarta.persistence.*;
+import java.util.UUID;
 
 @Entity
 @Table(name = "tenant_feature")
@@ -8,10 +9,10 @@ public class TenantFeature {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
-    private String id;
+    private UUID id;
 
     @Column(name = "tenant_id", nullable = false)
-    private String tenantId;
+    private UUID tenantId;
 
     @Column(name = "feature_name", nullable = false)
     private String featureName;
@@ -20,11 +21,11 @@ public class TenantFeature {
     private Boolean enabled;
 
     // Getters and setters
-    public String getId() { return id; }
-    public void setId(String id) { this.id = id; }
+    public UUID getId() { return id; }
+    public void setId(UUID id) { this.id = id; }
 
-    public String getTenantId() { return tenantId; }
-    public void setTenantId(String tenantId) { this.tenantId = tenantId; }
+    public UUID getTenantId() { return tenantId; }
+    public void setTenantId(UUID tenantId) { this.tenantId = tenantId; }
 
     public String getFeatureName() { return featureName; }
     public void setFeatureName(String featureName) { this.featureName = featureName; }

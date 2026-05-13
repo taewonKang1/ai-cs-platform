@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class ApprovalService {
@@ -17,7 +18,7 @@ public class ApprovalService {
         this.approvalRepository = approvalRepository;
     }
 
-    public ApprovalRequest createApprovalRequest(String tenantId, String requestType, String proposedAction,
+    public ApprovalRequest createApprovalRequest(UUID tenantId, String requestType, String proposedAction,
                                                   String reason, String riskLevel, String requestedByAgent) {
         ApprovalRequest request = new ApprovalRequest();
         request.setTenantId(tenantId);
@@ -31,18 +32,18 @@ public class ApprovalService {
         return approvalRepository.save(request);
     }
 
-    public Optional<ApprovalRequest> getApprovalRequest(String requestId) {
+    public Optional<ApprovalRequest> getApprovalRequest(UUID requestId) {
         return approvalRepository.findById(requestId);
     }
 
-    public List<ApprovalRequest> getPendingRequests(String tenantId) {
+    public List<ApprovalRequest> getPendingRequests(UUID tenantId) {
         List<ApprovalRequest> all = approvalRepository.findByTenantId(tenantId);
         return all.stream()
                 .filter(r -> r.getStatus() == ApprovalRequest.ApprovalStatus.PENDING)
                 .toList();
     }
 
-    public ApprovalRequest approve(String requestId, String approverId) {
+    public ApprovalRequest approve(UUID requestId, String approverId) {
         ApprovalRequest request = approvalRepository.findById(requestId).orElseThrow();
         request.setStatus(ApprovalRequest.ApprovalStatus.APPROVED);
         request.setApprovedBy(approverId);
@@ -50,7 +51,7 @@ public class ApprovalService {
         return approvalRepository.save(request);
     }
 
-    public ApprovalRequest reject(String requestId, String approverId) {
+    public ApprovalRequest reject(UUID requestId, String approverId) {
         ApprovalRequest request = approvalRepository.findById(requestId).orElseThrow();
         request.setStatus(ApprovalRequest.ApprovalStatus.REJECTED);
         request.setApprovedBy(approverId);

@@ -33,6 +33,12 @@ dist/
 build/
 *.egg-info/
 
+## Frontend
+node_modules/
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
+
 ## Backend
 #yml
 .yml

@@ -4,13 +4,14 @@ import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Entity
 @Table(name = "tenant_credit_balance")
 public class TenantCreditBalance {
 
     @Id
-    private String tenantId;
+    private UUID tenantId;
 
     @Column(name = "plan_id")
     private String planId;
@@ -45,8 +46,8 @@ public class TenantCreditBalance {
     }
 
     // Getters and setters
-    public String getTenantId() { return tenantId; }
-    public void setTenantId(String tenantId) { this.tenantId = tenantId; }
+    public UUID getTenantId() { return tenantId; }
+    public void setTenantId(UUID tenantId) { this.tenantId = tenantId; }
 
     public String getPlanId() { return planId; }
     public void setPlanId(String planId) { this.planId = planId; }

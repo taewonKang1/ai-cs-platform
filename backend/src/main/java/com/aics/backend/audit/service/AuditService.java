@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class AuditService {
@@ -16,7 +17,7 @@ public class AuditService {
         this.auditLogRepository = auditLogRepository;
     }
 
-    public AuditLog log(String tenantId, String actorType, String actorId, String action,
+    public AuditLog log(UUID tenantId, String actorType, String actorId, String action,
                         String resourceType, String resourceId, String reason, String metadata) {
         AuditLog log = new AuditLog();
         log.setTenantId(tenantId);
@@ -31,7 +32,7 @@ public class AuditService {
         return auditLogRepository.save(log);
     }
 
-    public List<AuditLog> getAuditLogs(String tenantId) {
+    public List<AuditLog> getAuditLogs(UUID tenantId) {
         return auditLogRepository.findByTenantId(tenantId);
     }
 
@@ -40,27 +41,27 @@ public class AuditService {
     }
 
     // 특정 작업에 대한 감시 메서드들
-    public void logPiiAccess(String tenantId, String userId, String messageId, String reason) {
-        log(tenantId, "USER", userId, "PII_ACCESS", "MESSAGE", messageId, reason, "{}");
+    public void logPiiAccess(UUID tenantId, String userId, UUID messageId, String reason) {
+        log(tenantId, "USER", userId, "PII_ACCESS", "MESSAGE", messageId.toString(), reason, "{}");
     }
 
-    public void logAiGeneration(String tenantId, String conversationId, String messageId, String intent) {
-        log(tenantId, "AI", "AGENT_RUNTIME", "AI_RESPONSE_GENERATED", "MESSAGE", messageId, intent, "{}");
+    public void logAiGeneration(UUID tenantId, UUID conversationId, UUID messageId, String intent) {
+        log(tenantId, "AI", "AGENT_RUNTIME", "AI_RESPONSE_GENERATED", "MESSAGE", messageId.toString(), intent, "{}");
     }
 
-    public void logToolExecution(String tenantId, String toolName, String status) {
+    public void logToolExecution(UUID tenantId, String toolName, String status) {
         log(tenantId, "SYSTEM", "TOOL_GATEWAY", "TOOL_EXECUTED", "TOOL", toolName, status, "{}");
     }
 
-    public void logApprovalDecision(String tenantId, String approverId, String requestId, String decision) {
-        log(tenantId, "USER", approverId, "APPROVAL_" + decision.toUpperCase(), "APPROVAL", requestId, "", "{}");
+    public void logApprovalDecision(UUID tenantId, String approverId, UUID requestId, String decision) {
+        log(tenantId, "USER", approverId, "APPROVAL_" + decision.toUpperCase(), "APPROVAL", requestId.toString(), "", "{}");
     }
 
-    public void logApiKeySuspension(String tenantId, String apiKeyId, String reason) {
-        log(tenantId, "SYSTEM", "ADMIN", "API_KEY_SUSPENDED", "API_KEY", apiKeyId, reason, "{}");
+    public void logApiKeySuspension(UUID tenantId, UUID apiKeyId, String reason) {
+        log(tenantId, "SYSTEM", "ADMIN", "API_KEY_SUSPENDED", "API_KEY", apiKeyId.toString(), reason, "{}");
     }
 
-    public void logCreditSettlement(String tenantId, String ledgerId, String amount) {
-        log(tenantId, "SYSTEM", "BILLING_ENGINE", "CREDIT_SETTLED", "LEDGER", ledgerId, "", amount);
+    public void logCreditSettlement(UUID tenantId, UUID ledgerId, String amount) {
+        log(tenantId, "SYSTEM", "BILLING_ENGINE", "CREDIT_SETTLED", "LEDGER", ledgerId.toString(), "", amount);
     }
 }

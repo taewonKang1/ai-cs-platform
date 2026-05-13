@@ -2,6 +2,7 @@ package com.aics.backend.conversation.entity;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Entity
 @Table(name = "conversation_message")
@@ -9,10 +10,10 @@ public class ConversationMessage {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
-    private String id;
+    private UUID id;
 
     @Column(name = "conversation_id", nullable = false)
-    private String conversationId;
+    private UUID conversationId;
 
     @Column(name = "sender_type", nullable = false)
     @Enumerated(EnumType.STRING)
@@ -44,11 +45,11 @@ public class ConversationMessage {
     }
 
     // Getters and setters
-    public String getId() { return id; }
-    public void setId(String id) { this.id = id; }
+    public UUID getId() { return id; }
+    public void setId(UUID id) { this.id = id; }
 
-    public String getConversationId() { return conversationId; }
-    public void setConversationId(String conversationId) { this.conversationId = conversationId; }
+    public UUID getConversationId() { return conversationId; }
+    public void setConversationId(UUID conversationId) { this.conversationId = conversationId; }
 
     public SenderType getSenderType() { return senderType; }
     public void setSenderType(SenderType senderType) { this.senderType = senderType; }

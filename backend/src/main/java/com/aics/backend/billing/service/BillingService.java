@@ -10,7 +10,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class BillingService {
@@ -25,7 +27,7 @@ public class BillingService {
     }
 
     // Credit Pre-Auth: 메시지 수신 시 예상 비용을 미리 예약
-    public CreditLedger preAuthCredit(String tenantId, String conversationId, String messageId, BigDecimal estimatedCredit) {
+    public CreditLedger preAuthCredit(UUID tenantId, UUID conversationId, UUID messageId, BigDecimal estimatedCredit) {
         // 잔액 확인
         Optional<TenantCreditBalance> balanceOpt = creditBalanceRepository.findById(tenantId);
         if (balanceOpt.isEmpty()) {
@@ -51,7 +53,7 @@ public class BillingService {
     }
 
     // Credit Settlement: 실제 사용량을 정산하고 차액 처리
-    public void settleCredit(String ledgerId, BigDecimal actualCredit) {
+    public void settleCredit(UUID ledgerId, BigDecimal actualCredit) {
         CreditLedger ledger = creditLedgerRepository.findById(ledgerId).orElseThrow();
         BigDecimal reserved = ledger.getReservedCredit();
 
@@ -94,11 +96,15 @@ public class BillingService {
         creditBalanceRepository.save(balance);
     }
 
-    public Optional<TenantCreditBalance> getBalance(String tenantId) {
+    public Optional<TenantCreditBalance> getBalance(UUID tenantId) {
         return creditBalanceRepository.findById(tenantId);
     }
 
-    public TenantCreditBalance initializeBalance(String tenantId, String planId, BigDecimal includedCredits) {
+    public List<CreditLedger> getLedger(UUID tenantId) {
+        return creditLedgerRepository.findByTenantId(tenantId);
+    }
+
+    public TenantCreditBalance initializeBalance(UUID tenantId, String planId, BigDecimal includedCredits) {
         YearMonth currentMonth = YearMonth.now();
         TenantCreditBalance balance = new TenantCreditBalance();
         balance.setTenantId(tenantId);

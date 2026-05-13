@@ -5,8 +5,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
-public interface TenantApiKeyRepository extends JpaRepository<TenantApiKey, String> {
-    List<TenantApiKey> findByTenantId(String tenantId);
+public interface TenantApiKeyRepository extends JpaRepository<TenantApiKey, UUID> {
+    List<TenantApiKey> findByTenantId(UUID tenantId);
     Optional<TenantApiKey> findByApiKeyHash(String apiKeyHash);
 }

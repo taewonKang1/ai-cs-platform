@@ -6,6 +6,7 @@ import com.aics.backend.global.response.ApiResponse;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/api-keys")
@@ -18,25 +19,25 @@ public class ApiKeyController {
     }
 
     @PostMapping
-    public ApiResponse<TenantApiKey> createApiKey(@PathVariable String tenantId, @RequestBody CreateApiKeyRequest request) {
+    public ApiResponse<TenantApiKey> createApiKey(@PathVariable UUID tenantId, @RequestBody CreateApiKeyRequest request) {
         TenantApiKey apiKey = apiKeyService.createApiKey(tenantId, request.rawApiKey());
         return ApiResponse.success(apiKey);
     }
 
     @GetMapping
-    public ApiResponse<List<TenantApiKey>> getApiKeys(@PathVariable String tenantId) {
+    public ApiResponse<List<TenantApiKey>> getApiKeys(@PathVariable UUID tenantId) {
         List<TenantApiKey> apiKeys = apiKeyService.getApiKeys(tenantId);
         return ApiResponse.success(apiKeys);
     }
 
     @PatchMapping("/{apiKeyId}/suspend")
-    public ApiResponse<TenantApiKey> suspendApiKey(@PathVariable String apiKeyId, @RequestBody SuspendRequest request) {
+    public ApiResponse<TenantApiKey> suspendApiKey(@PathVariable UUID apiKeyId, @RequestBody SuspendRequest request) {
         TenantApiKey apiKey = apiKeyService.suspendApiKey(apiKeyId, request.reason());
         return ApiResponse.success(apiKey);
     }
 
     @PatchMapping("/{apiKeyId}/revoke")
-    public ApiResponse<Void> revokeApiKey(@PathVariable String apiKeyId) {
+    public ApiResponse<Void> revokeApiKey(@PathVariable UUID apiKeyId) {
         apiKeyService.revokeApiKey(apiKeyId);
         return ApiResponse.success(null);
     }

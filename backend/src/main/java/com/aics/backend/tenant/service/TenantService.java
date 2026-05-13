@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class TenantService {
@@ -31,22 +32,22 @@ public class TenantService {
         return tenantRepository.save(tenant);
     }
 
-    public Optional<Tenant> getTenant(String tenantId) {
+    public Optional<Tenant> getTenant(UUID tenantId) {
         return tenantRepository.findById(tenantId);
     }
 
-    public Tenant updateTenantStatus(String tenantId, Tenant.TenantStatus status) {
+    public Tenant updateTenantStatus(UUID tenantId, Tenant.TenantStatus status) {
         Tenant tenant = tenantRepository.findById(tenantId).orElseThrow();
         tenant.setStatus(status);
         tenant.setUpdatedAt(LocalDateTime.now());
         return tenantRepository.save(tenant);
     }
 
-    public TenantSetting getTenantSettings(String tenantId) {
+    public TenantSetting getTenantSettings(UUID tenantId) {
         return tenantSettingRepository.findByTenantId(tenantId).orElseGet(() -> createDefaultSettings(tenantId));
     }
 
-    public TenantSetting updateTenantSettings(String tenantId, TenantSetting settings) {
+    public TenantSetting updateTenantSettings(UUID tenantId, TenantSetting settings) {
         TenantSetting existing = tenantSettingRepository.findByTenantId(tenantId).orElseGet(() -> createDefaultSettings(tenantId));
         existing.setDefaultLocale(settings.getDefaultLocale());
         existing.setTimezone(settings.getTimezone());
@@ -57,7 +58,7 @@ public class TenantService {
         return tenantSettingRepository.save(existing);
     }
 
-    private TenantSetting createDefaultSettings(String tenantId) {
+    private TenantSetting createDefaultSettings(UUID tenantId) {
         TenantSetting settings = new TenantSetting();
         settings.setTenantId(tenantId);
         settings.setDefaultLocale("ko-KR");
