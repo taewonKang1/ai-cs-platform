@@ -1,1 +1,1 @@
-"""PII recognizer package."""
+# Recognizer package marker for PII detection modules.

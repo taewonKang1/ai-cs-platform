@@ -1,6 +1,7 @@
+# Detects Korean personal names using surname dictionaries, context, and NLP hints.
 import re
 from functools import lru_cache
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from app.dictionaries.korean_names import (
     COMMON_KOREAN_SURNAMES,
@@ -15,8 +16,9 @@ from app.dictionaries.korean_names import (
     NAME_POSITIVE_RIGHT_CONTEXT,
     NON_NAME_SUFFIXES,
 )
-from app.nlp.korean_context import KoreanContextAnalyzer, get_korean_context_analyzer
+from app.nlp.korean_context import KoreanContextAnalyzer
 from app.recognizers.base import BaseRecognizer
+from app.recognizers.context import ContextRecognizerMixin
 
 
 @lru_cache(maxsize=1)
@@ -30,7 +32,7 @@ def name_label_pattern() -> str:
     return "|".join(sorted(NAME_LABELS, key=len, reverse=True))
 
 
-class NameRecognizer(BaseRecognizer):
+class NameRecognizer(ContextRecognizerMixin, BaseRecognizer):
     """Context-aware Korean name recognizer."""
 
     entity_type = "NAME"
@@ -45,10 +47,9 @@ class NameRecognizer(BaseRecognizer):
             r"\s*(?:은|는|이|가|:|=)?\s*(?P<name>[가-힣]{2,5})"
             r"(?=\s|님|씨|입니다|이에요|예요|이고|,|\.|$)"
         )
-        self.nlp = None
 
     def recognize(
-        self, text: str, context: Dict[str, Any] = None
+        self, text: str, context: Optional[Dict[str, Any]] = None
     ) -> List[Dict[str, Any]]:
         if self._language(context) != "ko":
             return []
@@ -204,15 +205,6 @@ class NameRecognizer(BaseRecognizer):
             value.startswith(surname) for surname in COMPOUND_KOREAN_SURNAMES
         ) or (value[0] in COMMON_KOREAN_SURNAMES)
 
-    def _get_nlp(self, context: Dict[str, Any] = None) -> KoreanContextAnalyzer:
-        if context:
-            analyzer = context.get("korean_nlp")
-            if isinstance(analyzer, KoreanContextAnalyzer):
-                return analyzer
-        if self.nlp is None:
-            self.nlp = get_korean_context_analyzer()
-        return self.nlp
-
     def _has_adjacent_negative_context(
         self, text: str, start: int, end: int, nlp: KoreanContextAnalyzer
     ) -> bool:
@@ -224,12 +216,5 @@ class NameRecognizer(BaseRecognizer):
             for keyword in NAME_NEGATIVE_CONTEXT
         )
 
-    def _has_overlap(
-        self, entities: List[Dict[str, Any]], start: int, end: int
-    ) -> bool:
-        return any(
-            max(start, entity["start"]) < min(end, entity["end"]) for entity in entities
-        )
-
-    def _language(self, context: Dict[str, Any] = None) -> str:
+    def _language(self, context: Optional[Dict[str, Any]] = None) -> str:
         return context.get("language", "ko") if context else "ko"

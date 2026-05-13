@@ -1,3 +1,4 @@
+# Detects email addresses using regex and basic validation.
 import re
 from typing import Any, Dict, List
 

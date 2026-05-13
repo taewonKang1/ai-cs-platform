@@ -1,3 +1,4 @@
+# Detects bank names and account numbers using financial dictionaries and context.
 import re
 from functools import lru_cache
 from typing import Any, Dict, List
@@ -24,7 +25,7 @@ class BankRecognizer(ContextRecognizerMixin, BaseRecognizer):
         self.pattern = bank_name_pattern()
 
     def recognize(self, text: str, context: Dict[str, Any]) -> List[Dict[str, Any]]:
-        entities = []
+        entities: List[Dict[str, Any]] = []
         for match in self.pattern.finditer(text):
             has_context = self._has_context(
                 text, match.start(), match.end(), BANK_CONTEXT_KEYWORDS, context
@@ -54,7 +55,7 @@ class AccountRecognizer(ContextRecognizerMixin, BaseRecognizer):
         self.bank_pattern = bank_name_pattern()
 
     def recognize(self, text: str, context: Dict[str, Any]) -> List[Dict[str, Any]]:
-        entities = []
+        entities: List[Dict[str, Any]] = []
         paranoid = bool(context.get("paranoid")) if context else False
         for match in self.pattern.finditer(text):
             value = match.group()

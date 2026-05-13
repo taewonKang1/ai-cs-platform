@@ -1,3 +1,4 @@
+# Registers default and high-recall recognizer instances for the PII pipeline.
 from app.recognizers.address_recognizer import AddressRecognizer
 from app.recognizers.base import BaseRecognizer
 from app.recognizers.card_recognizer import CardRecognizer

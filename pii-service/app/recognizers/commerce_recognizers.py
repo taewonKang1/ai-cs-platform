@@ -1,3 +1,4 @@
+# Detects commerce identifiers such as tracking numbers, order IDs, member IDs, Kakao IDs, and delivery secrets.
 import re
 from typing import Any, Dict, Iterable, List
 
@@ -26,7 +27,7 @@ class TrackingNoRecognizer(ContextRecognizerMixin, BaseRecognizer):
         )
 
     def recognize(self, text: str, context: Dict[str, Any]) -> List[Dict[str, Any]]:
-        entities = []
+        entities: List[Dict[str, Any]] = []
         paranoid = bool(context.get("paranoid")) if context else False
         for match in self.pattern.finditer(text):
             has_context = self._has_context(
@@ -67,7 +68,7 @@ class LabeledIdentifierRecognizer(ContextRecognizerMixin, BaseRecognizer):
         )
 
     def recognize(self, text: str, context: Dict[str, Any]) -> List[Dict[str, Any]]:
-        entities = []
+        entities: List[Dict[str, Any]] = []
         for match in self.pattern.finditer(text):
             self._add_entity(
                 entities,
@@ -118,7 +119,7 @@ class DeliverySecretRecognizer(ContextRecognizerMixin, BaseRecognizer):
         )
 
     def recognize(self, text: str, context: Dict[str, Any]) -> List[Dict[str, Any]]:
-        entities = []
+        entities: List[Dict[str, Any]] = []
         for match in self.pattern.finditer(text):
             self._add_entity(
                 entities,

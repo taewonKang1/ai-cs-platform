@@ -1,1 +1,1 @@
-"""Korean NLP helpers."""
+# NLP package marker for Korean context analysis helpers.

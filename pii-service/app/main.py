@@ -1,3 +1,4 @@
+# Creates and configures the FastAPI PII service application.
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 

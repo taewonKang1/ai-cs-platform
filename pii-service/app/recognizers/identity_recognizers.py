@@ -1,3 +1,4 @@
+# Detects Korean business numbers, passport numbers, and driver's license numbers.
 import re
 from typing import Any, Dict, List
 
@@ -23,7 +24,7 @@ class BusinessNoRecognizer(ContextRecognizerMixin, BaseRecognizer):
         }
 
     def recognize(self, text: str, context: Dict[str, Any]) -> List[Dict[str, Any]]:
-        entities = []
+        entities: List[Dict[str, Any]] = []
         for match in self.pattern.finditer(text):
             value = match.group()
             normalized = re.sub(r"\D", "", value)
@@ -66,7 +67,7 @@ class PassportRecognizer(ContextRecognizerMixin, BaseRecognizer):
         self.context_keywords = {"여권", "여권번호", "passport"}
 
     def recognize(self, text: str, context: Dict[str, Any]) -> List[Dict[str, Any]]:
-        entities = []
+        entities: List[Dict[str, Any]] = []
         for match in self.pattern.finditer(text):
             has_context = self._has_context(
                 text, match.start(), match.end(), self.context_keywords, context
@@ -99,7 +100,7 @@ class DriverLicenseRecognizer(ContextRecognizerMixin, BaseRecognizer):
         }
 
     def recognize(self, text: str, context: Dict[str, Any]) -> List[Dict[str, Any]]:
-        entities = []
+        entities: List[Dict[str, Any]] = []
         for match in self.pattern.finditer(text):
             has_context = self._has_context(
                 text, match.start(), match.end(), self.context_keywords, context

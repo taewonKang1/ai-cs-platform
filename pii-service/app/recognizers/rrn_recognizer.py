@@ -1,3 +1,4 @@
+# Detects Korean resident registration numbers using regex and checksum validation.
 import re
 from typing import Any, Dict, List
 

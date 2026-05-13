@@ -1,1 +1,1 @@
-"""API route package."""
+# API package marker for FastAPI route modules.

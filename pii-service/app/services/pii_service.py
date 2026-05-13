@@ -1,3 +1,4 @@
+# Orchestrates PII detection, masking, debug tracing, custom patterns, and fail-closed checks.
 import re
 from typing import Any, Dict, List, Optional
 
@@ -118,7 +119,7 @@ class PIIService:
     async def test_pattern(self, request: TestPatternRequest) -> TestPatternResponse:
         """Test custom regex pattern"""
         regex, error = self._compile_custom_pattern(request)
-        if error:
+        if error or regex is None:
             return TestPatternResponse(matches=[], valid=False, error=error)
 
         min_length = self._custom_pattern_min_length(request)
@@ -130,6 +131,7 @@ class PIIService:
         return TestPatternResponse(
             matches=matches[: self.MAX_CUSTOM_PATTERN_MATCHES],
             valid=True,
+            error=None,
         )
 
     async def _detect_entities(self, request) -> List[Dict[str, Any]]:
@@ -189,10 +191,12 @@ class PIIService:
                 )
                 enabled = self._is_entity_enabled(entity_type, options)
                 skipped_reason = None
-                custom_entities = []
+                custom_entities: List[Dict[str, Any]] = []
+                regex, pattern_error = self._compile_custom_pattern(pattern_config)
                 if not enabled:
                     skipped_reason = "disabled_by_options"
-                elif skipped_reason := self._custom_pattern_error(pattern_config):
+                elif pattern_error:
+                    skipped_reason = pattern_error
                     custom_entities = []
                 else:
                     custom_entities = [
@@ -202,7 +206,9 @@ class PIIService:
                             "raw_candidate",
                         )
                         for entity in self._detect_custom_pattern(
-                            request.text, pattern_config
+                            request.text,
+                            pattern_config,
+                            regex,
                         )
                     ]
                     entities.extend(custom_entities)
@@ -391,12 +397,17 @@ class PIIService:
         )
 
     def _detect_custom_pattern(
-        self, text: str, pattern_config: Dict[str, Any]
+        self,
+        text: str,
+        pattern_config: Dict[str, Any],
+        compiled_pattern: Optional[re.Pattern] = None,
     ) -> List[Dict[str, Any]]:
         """Detect using custom regex pattern"""
-        regex, error = self._compile_custom_pattern(pattern_config)
-        if error:
-            return []
+        regex = compiled_pattern
+        if regex is None:
+            regex, error = self._compile_custom_pattern(pattern_config)
+            if error or regex is None:
+                return []
 
         entity_type = self._pattern_value(pattern_config, "entity_type", "CUSTOM")
         min_length = self._custom_pattern_min_length(pattern_config)
@@ -525,9 +536,6 @@ class PIIService:
         if regex.search("") is not None:
             return None, "custom_pattern_matches_empty_string"
         return regex, None
-
-    def _custom_pattern_error(self, pattern_config: Any) -> Optional[str]:
-        return self._compile_custom_pattern(pattern_config)[1]
 
     def _custom_pattern_min_length(self, pattern_config: Any) -> int:
         value = self._pattern_value(

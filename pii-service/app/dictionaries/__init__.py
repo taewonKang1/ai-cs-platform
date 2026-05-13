@@ -1,1 +1,1 @@
-"""Static Korean PII dictionaries."""
+# Dictionary package marker for Korean PII and name resources.

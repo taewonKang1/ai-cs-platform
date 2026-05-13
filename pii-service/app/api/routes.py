@@ -1,3 +1,4 @@
+# Defines FastAPI API routes for PII masking, detection, pattern testing, and NLP debugging.
 from functools import lru_cache
 
 from fastapi import APIRouter, Depends, HTTPException

@@ -1,12 +1,16 @@
-from typing import Any, Dict, Iterable, List
+# Provides shared NLP context, entity creation, and overlap helpers for recognizers.
+from typing import Any, Dict, Iterable, List, Optional
 
 from app.nlp.korean_context import KoreanContextAnalyzer, get_korean_context_analyzer
 
 
 class ContextRecognizerMixin:
+    entity_type: str
     nlp = None
 
-    def _get_nlp(self, context: Dict[str, Any] = None) -> KoreanContextAnalyzer:
+    def _get_nlp(
+        self, context: Optional[Dict[str, Any]] = None
+    ) -> KoreanContextAnalyzer:
         if context:
             analyzer = context.get("korean_nlp")
             if isinstance(analyzer, KoreanContextAnalyzer):
@@ -21,7 +25,7 @@ class ContextRecognizerMixin:
         start: int,
         end: int,
         keywords: Iterable[str],
-        context: Dict[str, Any] = None,
+        context: Optional[Dict[str, Any]] = None,
         chars: int = 18,
     ) -> bool:
         return self._get_nlp(context).has_keyword(text, start, end, keywords, chars)
@@ -46,4 +50,14 @@ class ContextRecognizerMixin:
                 "detector": detector,
                 "debug_reason": reason,
             }
+        )
+
+    def _has_overlap(
+        self,
+        entities: List[Dict[str, Any]],
+        start: int,
+        end: int,
+    ) -> bool:
+        return any(
+            max(start, entity["start"]) < min(end, entity["end"]) for entity in entities
         )

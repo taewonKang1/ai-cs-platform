@@ -1,3 +1,4 @@
+# Detects Korean phone numbers using mobile, landline, and international patterns.
 import re
 from typing import Any, Dict, List
 

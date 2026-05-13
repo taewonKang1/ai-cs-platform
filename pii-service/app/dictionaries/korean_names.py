@@ -1,3 +1,4 @@
+# Provides Korean name dictionaries, context keywords, and exclusion terms.
 COMMON_KOREAN_SURNAMES = {
     "김",
     "이",

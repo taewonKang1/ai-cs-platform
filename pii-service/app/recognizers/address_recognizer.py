@@ -1,11 +1,12 @@
+# Detects Korean address-like spans using address patterns and context.
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from app.nlp.korean_context import KoreanContextAnalyzer, get_korean_context_analyzer
 from app.recognizers.base import BaseRecognizer
+from app.recognizers.context import ContextRecognizerMixin
 
 
-class AddressRecognizer(BaseRecognizer):
+class AddressRecognizer(ContextRecognizerMixin, BaseRecognizer):
     """Context-aware Korean address recognizer."""
 
     entity_type = "ADDRESS"
@@ -45,13 +46,12 @@ class AddressRecognizer(BaseRecognizer):
             "주소는",
             "주소:",
         }
-        self.nlp = None
 
     def recognize(
-        self, text: str, context: Dict[str, Any] = None
+        self, text: str, context: Optional[Dict[str, Any]] = None
     ) -> List[Dict[str, Any]]:
         """Recognize Korean addresses in text"""
-        entities = []
+        entities: List[Dict[str, Any]] = []
         language = context.get("language", "ko") if context else "ko"
 
         if language != "ko":
@@ -89,21 +89,3 @@ class AddressRecognizer(BaseRecognizer):
                     )
 
         return entities
-
-    def _get_nlp(self, context: Dict[str, Any] = None) -> KoreanContextAnalyzer:
-        if context:
-            analyzer = context.get("korean_nlp")
-            if isinstance(analyzer, KoreanContextAnalyzer):
-                return analyzer
-        if self.nlp is None:
-            self.nlp = get_korean_context_analyzer()
-        return self.nlp
-
-    def _has_overlap(
-        self, entities: List[Dict[str, Any]], start: int, end: int
-    ) -> bool:
-        """Check if the new entity overlaps with existing ones"""
-        for entity in entities:
-            if max(start, entity["start"]) < min(end, entity["end"]):
-                return True
-        return False

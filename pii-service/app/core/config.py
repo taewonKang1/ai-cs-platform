@@ -1,3 +1,4 @@
+# Loads runtime settings for the PII service from environment variables.
 from pydantic_settings import BaseSettings
 
 

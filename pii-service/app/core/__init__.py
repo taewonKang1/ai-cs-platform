@@ -1,1 +1,1 @@
-"""Core configuration package."""
+# Core configuration package marker.

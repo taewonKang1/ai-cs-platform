@@ -1,3 +1,4 @@
+# Provides Korean domain dictionaries for banks, couriers, and sensitive labels.
 BANK_NAMES = {
     "국민은행",
     "KB국민은행",

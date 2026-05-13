@@ -1,3 +1,4 @@
+# Detects suspicious high-recall numeric PII candidates in paranoid mode.
 import re
 from typing import Any, Dict, List
 

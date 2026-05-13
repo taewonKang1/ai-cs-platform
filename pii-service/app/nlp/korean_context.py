@@ -1,7 +1,11 @@
+# Provides Korean tokenization and context keyword helpers for recognizers.
 import re
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Iterable, List, Optional, Set
+
+FALLBACK_TOKEN_PATTERN = re.compile(r"[가-힣]+|[A-Za-z0-9]+|[^\s]")
+WHITESPACE_PATTERN = re.compile(r"\s+")
 
 
 @dataclass(frozen=True)
@@ -23,7 +27,7 @@ class KoreanContextAnalyzer:
     def __init__(self):
         self._kiwi = None
         try:
-            from kiwipiepy import Kiwi
+            from kiwipiepy import Kiwi  # type: ignore[import-untyped]
 
             self._kiwi = Kiwi()
         except Exception:
@@ -60,7 +64,7 @@ class KoreanContextAnalyzer:
                 start=match.start(),
                 end=match.end(),
             )
-            for match in re.finditer(r"[가-힣]+|[A-Za-z0-9]+|[^\s]", text)
+            for match in FALLBACK_TOKEN_PATTERN.finditer(text)
         ]
 
     def surrounding_text(
@@ -120,7 +124,7 @@ class KoreanContextAnalyzer:
         return all(token.tag in tags or token.tag == "UNK" for token in lexical_tokens)
 
     def _compact(self, value: str) -> str:
-        return re.sub(r"\s+", "", value)
+        return WHITESPACE_PATTERN.sub("", value)
 
 
 def get_korean_context_analyzer() -> KoreanContextAnalyzer:

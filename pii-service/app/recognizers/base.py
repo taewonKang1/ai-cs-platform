@@ -1,3 +1,4 @@
+# Defines the abstract base interface shared by all PII recognizers.
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List
 

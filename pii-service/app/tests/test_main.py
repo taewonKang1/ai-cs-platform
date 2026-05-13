@@ -1,3 +1,4 @@
+# Tests PII service endpoints, recognizers, masking behavior, Swagger, and safety regressions.
 import pytest
 from fastapi.testclient import TestClient
 
@@ -13,6 +14,16 @@ def test_health_check(client):
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "service": "pii-service"}
+
+
+def test_swagger_and_openapi_are_available(client):
+    docs_response = client.get("/docs")
+    openapi_response = client.get("/openapi.json")
+
+    assert docs_response.status_code == 200
+    assert "swagger-ui" in docs_response.text
+    assert openapi_response.status_code == 200
+    assert "/api/v1/pii/debug/nlp" in openapi_response.json()["paths"]
 
 
 def test_mask_pii_phone(client):
@@ -248,6 +259,21 @@ def test_second_pass_fail_closed_masks_residual_pii(client):
     assert data["failed_closed"] is True
     assert data["risk_level"] == "high"
     assert any(entity["type"] == "PHONE" for entity in data["residual_entities"])
+
+
+def test_long_numeric_identifier_is_not_partially_masked_as_phone(client):
+    request_data = {
+        "trace_id": "test_012",
+        "tenant_id": "test_tenant",
+        "text": "샘플 값은 02020063901882입니다.",
+        "language": "ko",
+    }
+
+    response = client.post("/api/v1/pii/detect", json=request_data)
+    assert response.status_code == 200
+
+    data = response.json()
+    assert all(entity["type"] != "PHONE" for entity in data["entities"])
 
 
 def test_debug_nlp_includes_filter_reason(client):
