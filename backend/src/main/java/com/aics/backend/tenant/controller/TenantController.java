@@ -6,6 +6,7 @@ import com.aics.backend.tenant.entity.TenantSetting;
 import com.aics.backend.tenant.service.TenantService;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -24,6 +25,11 @@ public class TenantController {
         return ApiResponse.success(tenant);
     }
 
+    @GetMapping
+    public ApiResponse<List<Tenant>> getTenants() {
+        return ApiResponse.success(tenantService.getTenants());
+    }
+
     @GetMapping("/{tenantId}")
     public ApiResponse<Tenant> getTenant(@PathVariable UUID tenantId) {
         return tenantService.getTenant(tenantId)
@@ -34,6 +40,12 @@ public class TenantController {
     @PatchMapping("/{tenantId}/status")
     public ApiResponse<Tenant> updateTenantStatus(@PathVariable UUID tenantId, @RequestBody UpdateStatusRequest request) {
         Tenant tenant = tenantService.updateTenantStatus(tenantId, request.status());
+        return ApiResponse.success(tenant);
+    }
+
+    @DeleteMapping("/{tenantId}")
+    public ApiResponse<Tenant> deleteTenant(@PathVariable UUID tenantId) {
+        Tenant tenant = tenantService.deleteTenant(tenantId);
         return ApiResponse.success(tenant);
     }
 

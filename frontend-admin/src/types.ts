@@ -133,12 +133,15 @@ export type CreditLedger = {
 
 export type KnowledgeDocument = {
   id: string;
+  documentId?: number;
   title: string;
   docType: string;
   visibility: "customer_public" | "internal_only";
   version: string;
   status: "DRAFT" | "APPROVED" | "INDEXING" | "READY" | "ARCHIVED";
   chunkCount: number;
+  fileName?: string;
+  sampleChunks?: string[];
   updatedAt: string;
 };
 

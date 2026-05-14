@@ -33,7 +33,15 @@ public class SecurityConfig {
             .authorizeHttpRequests(authz -> {
                 authz
                     .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                    .requestMatchers("/actuator/health", "/test/ai/**", "/api/v1/messages/ingest").permitAll();
+                    .requestMatchers(
+                            "/actuator/health",
+                            "/test/ai/**",
+                            "/api/v1/messages/ingest",
+                            "/swagger-ui.html",
+                            "/swagger-ui/**",
+                            "/v3/api-docs",
+                            "/v3/api-docs/**"
+                    ).permitAll();
 
                 if (devOpenApi) {
                     authz.requestMatchers("/api/v1/**").permitAll();

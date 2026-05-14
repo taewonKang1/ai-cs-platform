@@ -125,6 +125,7 @@ export default function App() {
     lastSync: "-"
   });
   const [tenant, setTenant] = useState<Tenant | null>(null);
+  const [tenantList, setTenantList] = useState<Tenant[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>(mockConversations);
   const [messagesByConversation, setMessagesByConversation] = useState<Record<string, ConversationMessage[]>>(mockMessages);
   const [selectedConversationId, setSelectedConversationId] = useState(mockConversations[0]?.id ?? "");
@@ -165,44 +166,98 @@ export default function App() {
   const selectedConversation = conversations.find((conversation) => conversation.id === selectedConversationId) ?? conversations[0];
   const selectedMessages = selectedConversation ? messagesByConversation[selectedConversation.id] ?? [] : [];
 
+  const loadMessagesForConversations = useCallback(
+    async (conversationsToLoad: Conversation[]) => {
+      const results = await Promise.allSettled(
+        conversationsToLoad.map(async (conversation) => {
+          const messages = await api.getMessages(conversation.id);
+          return [conversation.id, messages] as const;
+        })
+      );
+      const loadedMessages = Object.fromEntries(
+        results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []))
+      ) as Record<string, ConversationMessage[]>;
+
+      if (Object.keys(loadedMessages).length > 0) {
+        setMessagesByConversation((current) => ({ ...current, ...loadedMessages }));
+      }
+
+      return loadedMessages;
+    },
+    [api]
+  );
+
   const refreshBackend = useCallback(async () => {
     if (!isUuid(config.tenantId)) {
-      setApiState({
-        loading: false,
-        mode: "mock",
-        message: "Create or paste a UUID tenant first. Backend tenant APIs require UUID path/query values.",
-        lastSync: new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })
-      });
+      setApiState((state) => ({ ...state, loading: true, message: "Loading tenant list..." }));
+      try {
+        const liveTenants = await api.getTenants();
+        setTenantList(sortTenants(liveTenants));
+        setApiState({
+          loading: false,
+          mode: "live",
+          message: "Tenant 목록을 불러왔습니다. 사용할 tenant id를 선택하세요.",
+          lastSync: new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })
+        });
+      } catch (error) {
+        setApiState({
+          loading: false,
+          mode: "mock",
+          message:
+            error instanceof Error
+              ? `Tenant 목록 조회 실패: ${error.message}`
+              : "Create or paste a UUID tenant first. Backend tenant APIs require a UUID value.",
+          lastSync: new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })
+        });
+      }
       return;
     }
 
     setApiState((state) => ({ ...state, loading: true, message: "Refreshing backend data..." }));
-    const [tenantResult, conversationResult, apiKeyResult, creditResult, settingsResult, featureResult, approvalResult, ledgerResult, auditResult] =
-      await Promise.allSettled([
-        api.getTenant(config.tenantId),
+    const [
+      tenantListResult,
+      tenantResult,
+      conversationResult,
+      apiKeyResult,
+      creditResult,
+      settingsResult,
+      featureResult,
+      approvalResult,
+      ledgerResult,
+      auditResult
+    ] = await Promise.allSettled([
+      api.getTenants(),
+      api.getTenant(config.tenantId),
       api.getConversations(config.tenantId),
       api.getApiKeys(config.tenantId),
       api.getCreditBalance(config.tenantId),
-        api.getTenantSettings(config.tenantId),
-        api.getFeatures(config.tenantId),
-        api.getApprovals(config.tenantId),
-        api.getCreditLedger(config.tenantId),
-        api.getAuditLogs(config.tenantId)
-      ]);
+      api.getTenantSettings(config.tenantId),
+      api.getFeatures(config.tenantId),
+      api.getApprovals(config.tenantId),
+      api.getCreditLedger(config.tenantId),
+      api.getAuditLogs(config.tenantId)
+    ]);
 
     let successCount = 0;
+    if (tenantListResult.status === "fulfilled") {
+      successCount += 1;
+      setTenantList(sortTenants(tenantListResult.value));
+    }
     if (tenantResult.status === "fulfilled") {
       successCount += 1;
       setTenant(tenantResult.value);
     }
     if (conversationResult.status === "fulfilled") {
       successCount += 1;
-      if (conversationResult.value.length > 0) {
-        const liveConversations = enrichConversations(conversationResult.value);
-        setConversations(liveConversations);
-        setSelectedConversationId((current) =>
-          liveConversations.some((conversation) => conversation.id === current) ? current : liveConversations[0]?.id || ""
-        );
+      const liveConversations = enrichConversations(conversationResult.value);
+      setConversations(liveConversations);
+      setSelectedConversationId((current) =>
+        liveConversations.some((conversation) => conversation.id === current) ? current : liveConversations[0]?.id || ""
+      );
+      if (liveConversations.length > 0) {
+        await loadMessagesForConversations(liveConversations);
+      } else {
+        setMessagesByConversation({});
       }
     }
     if (apiKeyResult.status === "fulfilled") {
@@ -235,6 +290,7 @@ export default function App() {
     }
 
     const failed = [
+      tenantListResult,
       tenantResult,
       conversationResult,
       apiKeyResult,
@@ -258,7 +314,7 @@ export default function App() {
             : "Backend unavailable. Mock data is active.",
       lastSync: new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })
     });
-  }, [api, config.tenantId]);
+  }, [api, config.tenantId, loadMessagesForConversations]);
 
   const refreshInbox = useCallback(async () => {
     if (!isUuid(config.tenantId)) {
@@ -281,6 +337,24 @@ export default function App() {
       setMessagesByConversation((current) => ({ ...current, [nextSelectedId]: messages }));
     }
   }, [api, config.tenantId, selectedConversationId]);
+
+  const refreshBilling = useCallback(async () => {
+    if (!isUuid(config.tenantId)) {
+      return;
+    }
+
+    const [creditResult, ledgerResult] = await Promise.allSettled([
+      api.getCreditBalance(config.tenantId),
+      api.getCreditLedger(config.tenantId)
+    ]);
+
+    if (creditResult.status === "fulfilled") {
+      setCreditBalance(coerceCreditBalance(creditResult.value));
+    }
+    if (ledgerResult.status === "fulfilled") {
+      setCreditLedger(ledgerResult.value.map(coerceCreditLedger));
+    }
+  }, [api, config.tenantId]);
 
   useEffect(() => {
     localStorage.setItem("aics-admin-config", JSON.stringify(config));
@@ -306,7 +380,22 @@ export default function App() {
     return () => window.clearInterval(intervalId);
   }, [page, config.tenantId, refreshInbox]);
 
+  useEffect(() => {
+    if ((page !== "billing" && page !== "dashboard") || !isUuid(config.tenantId)) {
+      return undefined;
+    }
+
+    void refreshBilling();
+    const intervalId = window.setInterval(() => void refreshBilling(), 3000);
+    return () => window.clearInterval(intervalId);
+  }, [page, config.tenantId, refreshBilling]);
+
   async function loadMessages(conversationId: string) {
+    if (!isUuid(conversationId)) {
+      setMessagesByConversation((current) => ({ ...current, [conversationId]: current[conversationId] ?? mockMessages[conversationId] ?? [] }));
+      return;
+    }
+
     try {
       const messages = await api.getMessages(conversationId);
       setMessagesByConversation((current) => ({ ...current, [conversationId]: messages }));
@@ -316,6 +405,12 @@ export default function App() {
   }
 
   async function handleHandoff(conversationId: string) {
+    if (!isUuid(conversationId)) {
+      localConversationStatus(conversationId, "HANDOFF", config.agentId);
+      notify("Mock handoff applied.");
+      return;
+    }
+
     try {
       const updated = await api.handoff(conversationId, config.agentId);
       updateConversation(updated);
@@ -327,6 +422,12 @@ export default function App() {
   }
 
   async function handleClose(conversationId: string) {
+    if (!isUuid(conversationId)) {
+      localConversationStatus(conversationId, "CLOSED");
+      notify("Mock close applied.");
+      return;
+    }
+
     try {
       const updated = await api.closeConversation(conversationId);
       updateConversation(updated);
@@ -387,6 +488,11 @@ export default function App() {
       return;
     }
 
+    if (!isUuid(selectedConversation.id)) {
+      notify("Mock 상담은 backend 답변 저장을 호출하지 않습니다. UUID 상담을 선택하거나 widget에서 실제 상담을 생성하세요.");
+      return;
+    }
+
     try {
       if (selectedConversation.status !== "HANDOFF") {
         const updated = await api.handoff(selectedConversation.id, config.agentId);
@@ -408,6 +514,14 @@ export default function App() {
 
   async function handleAgentAssistAsk() {
     if (!selectedConversation || !assistQuestion.trim()) {
+      return;
+    }
+
+    if (!isUuid(selectedConversation.id)) {
+      setAssistResult({
+        answer: "Mock 상담에는 backend LLM 질의를 호출하지 않습니다. UUID 상담을 선택한 뒤 다시 시도하세요.",
+        handlingType: "MOCK"
+      });
       return;
     }
 
@@ -491,6 +605,7 @@ export default function App() {
     try {
       const created = await api.createTenant(tenantForm);
       setTenant(created);
+      setTenantList((current) => sortTenants([created, ...current.filter((item) => item.id !== created.id)]));
       setConfig((current) => ({ ...current, tenantId: created.id }));
       setTenantSettings((current) => ({ ...current, tenantId: created.id }));
       notify("Tenant를 생성하고 현재 workspace로 선택했습니다.");
@@ -507,9 +622,29 @@ export default function App() {
     try {
       const updated = await api.updateTenantStatus(config.tenantId, status);
       setTenant(updated);
+      setTenantList((current) => sortTenants(current.map((item) => (item.id === updated.id ? updated : item))));
       notify(`Tenant 상태를 ${status}로 변경했습니다.`);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Tenant 상태 변경에 실패했습니다.");
+    }
+  }
+
+  async function handleDeleteTenant() {
+    if (!isUuid(config.tenantId)) {
+      notify("UUID tenant를 먼저 선택하세요.");
+      return;
+    }
+    if (!window.confirm("현재 tenant를 삭제 상태로 전환할까요? 기존 상담/과금 데이터는 보존됩니다.")) {
+      return;
+    }
+
+    try {
+      const deleted = await api.deleteTenant(config.tenantId);
+      setTenant(deleted);
+      setTenantList((current) => sortTenants(current.map((item) => (item.id === deleted.id ? deleted : item))));
+      notify("Tenant를 DELETED 상태로 변경했습니다.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Tenant 삭제에 실패했습니다.");
     }
   }
 
@@ -620,11 +755,20 @@ export default function App() {
   function renderPage() {
     switch (page) {
       case "dashboard":
-        return <DashboardPage conversations={conversations} creditBalance={creditBalance} documents={documents} approvals={approvals} />;
+        return (
+          <DashboardPage
+            conversations={conversations}
+            messagesByConversation={messagesByConversation}
+            creditBalance={creditBalance}
+            documents={documents}
+            approvals={approvals}
+          />
+        );
       case "tenant":
         return (
           <TenantPage
             tenant={tenant}
+            tenants={tenantList}
             config={config}
             tenantForm={tenantForm}
             setTenantForm={setTenantForm}
@@ -632,6 +776,7 @@ export default function App() {
             setTenantSettings={setTenantSettings}
             onCreateTenant={handleCreateTenant}
             onTenantStatus={handleTenantStatus}
+            onDeleteTenant={handleDeleteTenant}
             onSaveSettings={handleSaveTenantSettings}
             updateConfig={updateConfig}
           />
@@ -666,7 +811,7 @@ export default function App() {
           />
         );
       case "knowledge":
-        return <KnowledgePage documents={documents} setDocuments={setDocuments} />;
+        return <KnowledgePage api={api} documents={documents} setDocuments={setDocuments} />;
       case "faq":
         return <FaqCandidatePage candidates={faqCandidates} setCandidates={setFaqCandidates} />;
       case "approvals":
@@ -795,6 +940,7 @@ export default function App() {
 
 function TenantPage({
   tenant,
+  tenants,
   config,
   tenantForm,
   setTenantForm,
@@ -802,10 +948,12 @@ function TenantPage({
   setTenantSettings,
   onCreateTenant,
   onTenantStatus,
+  onDeleteTenant,
   onSaveSettings,
   updateConfig
 }: {
   tenant: Tenant | null;
+  tenants: Tenant[];
   config: AdminConfig;
   tenantForm: { name: string; businessType: string; plan: string };
   setTenantForm: React.Dispatch<React.SetStateAction<{ name: string; businessType: string; plan: string }>>;
@@ -813,6 +961,7 @@ function TenantPage({
   setTenantSettings: React.Dispatch<React.SetStateAction<TenantSetting>>;
   onCreateTenant: () => void;
   onTenantStatus: (status: Tenant["status"]) => void;
+  onDeleteTenant: () => void;
   onSaveSettings: () => void;
   updateConfig: <K extends keyof AdminConfig>(key: K, value: AdminConfig[K]) => void;
 }) {
@@ -830,6 +979,34 @@ function TenantPage({
           </div>
         </div>
 
+        <div className="tenant-id-panel">
+          <div className="tenant-id-header">
+            <strong>발급된 Tenant ID</strong>
+            <span>{tenants.length}개</span>
+          </div>
+          <div className="tenant-id-list">
+            {tenants.length > 0 ? (
+              tenants.map((item) => (
+                <button
+                  key={item.id}
+                  className={cx("tenant-id-row", item.id === config.tenantId && "selected")}
+                  onClick={() => updateConfig("tenantId", item.id)}
+                >
+                  <span>
+                    <strong>{item.name}</strong>
+                    <small>
+                      {item.plan} · {item.status} · {formatRelative(tenantTimestamp(item))}
+                    </small>
+                  </span>
+                  <code>{item.id}</code>
+                </button>
+              ))
+            ) : (
+              <div className="tenant-id-empty">조회된 tenant가 없습니다. Backend 연결 후 새로고침하거나 tenant를 생성하세요.</div>
+            )}
+          </div>
+        </div>
+
         <div className="field-grid tenant-summary">
           <Field label="Name" value={tenant?.name ?? "Not loaded"} />
           <Field label="Business" value={tenant?.businessType ?? "-"} />
@@ -843,6 +1020,9 @@ function TenantPage({
           </button>
           <button className="secondary-button danger" onClick={() => onTenantStatus("SUSPENDED")} disabled={!tenant}>
             SUSPENDED
+          </button>
+          <button className="secondary-button danger" onClick={onDeleteTenant} disabled={!tenant || tenant.status === "DELETED"}>
+            삭제
           </button>
         </div>
       </section>
@@ -928,28 +1108,28 @@ function TenantPage({
 
 function DashboardPage({
   conversations,
+  messagesByConversation,
   creditBalance,
   documents,
   approvals
 }: {
   conversations: Conversation[];
+  messagesByConversation: Record<string, ConversationMessage[]>;
   creditBalance: CreditBalance;
   documents: KnowledgeDocument[];
   approvals: ApprovalRequest[];
 }) {
-  const openCount = conversations.filter((conversation) => conversation.status !== "CLOSED").length;
-  const handoffCount = conversations.filter((conversation) => conversation.status === "HANDOFF").length;
-  const highRiskCount = conversations.filter((conversation) => conversation.riskLevel === "HIGH").length;
+  const stats = aggregateDashboardStats(conversations, messagesByConversation, approvals);
   const pendingApprovalCount = approvals.filter((approval) => approval.status === "PENDING").length;
   const usedRate = percentage(creditBalance.usedCredits, creditBalance.includedCredits + creditBalance.purchasedCredits);
 
   return (
     <div className="page-stack">
       <div className="kpi-grid">
-        <KpiCard icon={MessageSquare} label="오늘 문의" value={openCount + 18} trend="+12%" tone="blue" />
-        <KpiCard icon={Bot} label="AI 자동응답" value="84%" trend="전일 대비 +4%" tone="green" />
-        <KpiCard icon={UserRound} label="상담원 전환" value={handoffCount} trend="SLA 확인 필요" tone="amber" />
-        <KpiCard icon={AlertTriangle} label="고위험 케이스" value={highRiskCount} trend="승인 큐 연동" tone="red" />
+        <KpiCard icon={MessageSquare} label="오늘 문의" value={stats.todayInquiries} trend={`${stats.totalConversations}개 상담 중`} tone="blue" />
+        <KpiCard icon={Bot} label="AI 자동응답" value={`${stats.aiResponseRate}%`} trend={`${stats.aiMessages}개 AI 답변`} tone="green" />
+        <KpiCard icon={UserRound} label="상담원 전환" value={stats.handoffCount} trend={`${stats.handoffRate}% handoff`} tone="amber" />
+        <KpiCard icon={AlertTriangle} label="고위험 케이스" value={stats.highRiskCount} trend={`${stats.pendingHighRiskApprovals}건 승인 대기`} tone="red" />
         <KpiCard icon={CreditCard} label="Credit 사용률" value={`${usedRate}%`} trend={`${formatNumber(creditBalance.remainingCredits)} 남음`} tone="purple" />
       </div>
 
@@ -958,10 +1138,10 @@ function DashboardPage({
           <SectionHeader icon={Gauge} title="운영 현황" caption="문의량, 자동응답, handoff를 한 화면에서 확인합니다." />
           <div className="metric-rows">
             {[
-              ["AI 답변 성공", 84, "RAG Answer + Evidence Validation"],
-              ["상담원 전환", 12, "Handoff Summary generated"],
-              ["FAQ 부족", 9, "Knowledge Gap candidates"],
-              ["PII 탐지", 31, "masked_message only"]
+              ["AI 답변 성공", stats.aiResponseRate, `${stats.aiMessages}/${stats.customerMessages} customer turns`],
+              ["상담원 전환", stats.handoffRate, `${stats.handoffCount}/${stats.totalConversations} conversations`],
+              ["승인 대기", stats.pendingApprovalRate, `${pendingApprovalCount}/${approvals.length} approvals`],
+              ["PII 탐지", stats.piiDetectionRate, `${stats.piiMessages}/${stats.totalMessages} masked messages`]
             ].map(([label, value, caption]) => (
               <div className="metric-row" key={String(label)}>
                 <div>
@@ -1274,14 +1454,19 @@ function ConversationsPage({
 }
 
 function KnowledgePage({
+  api,
   documents,
   setDocuments
 }: {
+  api: BackendApi;
   documents: KnowledgeDocument[];
   setDocuments: React.Dispatch<React.SetStateAction<KnowledgeDocument[]>>;
 }) {
   const [title, setTitle] = useState("신규 FAQ 문서");
   const [docType, setDocType] = useState("상품 FAQ");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadResult, setUploadResult] = useState("");
 
   function addDocument() {
     setDocuments((current) => [
@@ -1297,6 +1482,73 @@ function KnowledgePage({
       },
       ...current
     ]);
+  }
+
+  async function uploadAndIndexDocument() {
+    if (!selectedFile) {
+      setUploadResult("파일을 먼저 선택하세요.");
+      return;
+    }
+
+    const localId = `doc_indexing_${Date.now()}`;
+    setUploading(true);
+    setUploadResult("문서를 backend에 업로드하고 Chroma DB 색인을 요청하는 중입니다...");
+    setDocuments((current) => [
+      {
+        id: localId,
+        title,
+        docType,
+        visibility: "internal_only",
+        version: "uploading",
+        status: "INDEXING",
+        chunkCount: 0,
+        fileName: selectedFile.name,
+        updatedAt: new Date().toISOString()
+      },
+      ...current
+    ]);
+
+    try {
+      const indexed = await api.uploadAndIndexKnowledgeDocument({ title, docType, file: selectedFile });
+      setDocuments((current) =>
+        current.map((document) =>
+          document.id === localId
+            ? {
+                ...document,
+                id: `doc_${indexed.documentId}`,
+                documentId: indexed.documentId,
+                title: indexed.title,
+                docType: indexed.docType,
+                visibility: "customer_public",
+                version: "indexed",
+                status: indexed.status,
+                chunkCount: indexed.chunkCount,
+                fileName: indexed.fileName,
+                sampleChunks: indexed.sampleChunks,
+                updatedAt: new Date().toISOString()
+              }
+            : document
+        )
+      );
+      setUploadResult(`Chroma DB 색인 완료: documentId ${indexed.documentId}, ${indexed.chunkCount} chunks`);
+      setSelectedFile(null);
+    } catch (error) {
+      setDocuments((current) =>
+        current.map((document) =>
+          document.id === localId
+            ? {
+                ...document,
+                status: "DRAFT",
+                version: "failed",
+                updatedAt: new Date().toISOString()
+              }
+            : document
+        )
+      );
+      setUploadResult(error instanceof Error ? `색인 실패: ${error.message}` : "색인 실패");
+    } finally {
+      setUploading(false);
+    }
   }
 
   function transitionDocument(id: string, status: KnowledgeDocument["status"]) {
@@ -1318,7 +1570,7 @@ function KnowledgePage({
   return (
     <div className="page-grid two">
       <section className="panel">
-        <SectionHeader icon={Upload} title="문서 업로드 테스트" caption="Backend knowledge controller 준비 전까지 UI와 승인 흐름을 검증합니다." />
+        <SectionHeader icon={Upload} title="문서 업로드 테스트" caption="파일을 backend에 업로드한 뒤 ai-fastapi를 통해 Chroma DB에 색인합니다." />
         <div className="form-grid">
           <label>
             문서 제목
@@ -1337,12 +1589,20 @@ function KnowledgePage({
           </label>
           <label>
             파일
-            <input type="file" />
+            <input
+              type="file"
+              accept=".txt,.md,.csv,.pdf,text/plain,text/markdown,text/csv,application/pdf"
+              onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
+            />
           </label>
-          <button className="primary-button" onClick={addDocument}>
+          <button className="primary-button" onClick={() => void uploadAndIndexDocument()} disabled={uploading || !selectedFile}>
             <Upload size={16} />
-            Draft 생성
+            {uploading ? "Chroma 색인 중..." : "Chroma DB 색인"}
           </button>
+          <button className="secondary-button" onClick={addDocument}>
+            Draft만 생성
+          </button>
+          {uploadResult ? <pre className="result-box">{uploadResult}</pre> : null}
         </div>
       </section>
 
@@ -1359,7 +1619,7 @@ function KnowledgePage({
             <div className="table-row" key={document.id}>
               <span>
                 <strong>{document.title}</strong>
-                <small>{document.docType} / {document.version}</small>
+                <small>{document.docType} / {document.version}{document.fileName ? ` / ${document.fileName}` : ""}</small>
               </span>
               <StatusPill value={document.status} />
               <span>{document.chunkCount}</span>
@@ -1481,19 +1741,13 @@ function BillingPage({
 }) {
   const total = creditBalance.includedCredits + creditBalance.purchasedCredits;
   const usedRate = percentage(creditBalance.usedCredits, total);
-  const ledger =
-    creditLedger.length > 0
-      ? creditLedger.map((entry) => [
-          entry.eventType,
-          entry.messageId ?? entry.conversationId ?? "Backend ledger",
-          entry.settledCredit ?? entry.reservedCredit ?? 0,
-          entry.status
-        ])
-      : [
-          ["MESSAGE_INGEST", "RAG 답변", 2.4, "SETTLED"],
-          ["HANDOFF_SUMMARY", "상담원 요약", 1.0, "SETTLED"],
-          ["KNOWLEDGE_GAP_BATCH", "FAQ 후보 생성", 18.0, "RESERVED"]
-        ];
+  const ledger = creditLedger.map((entry) => [
+    entry.eventType,
+    entry.messageId ?? entry.conversationId ?? "Backend ledger",
+    entry.settledCredit ?? entry.reservedCredit ?? 0,
+    entry.status,
+    entry.createdAt
+  ]);
 
   return (
     <div className="page-grid two">
@@ -1507,6 +1761,7 @@ function BillingPage({
           <Field label="사용" value={formatNumber(creditBalance.usedCredits)} />
           <Field label="잔여" value={formatNumber(creditBalance.remainingCredits)} />
           <Field label="상태" value={creditBalance.status} />
+          <Field label="갱신" value={formatTime(creditBalance.updatedAt)} />
         </div>
         <div className="inline-form credit-init-form">
           <input value={creditInitForm.planId} onChange={(event) => setCreditInitForm((current) => ({ ...current, planId: event.target.value }))} />
@@ -1521,18 +1776,28 @@ function BillingPage({
         </div>
       </section>
       <section className="panel">
-        <SectionHeader icon={Activity} title="Usage Events" caption="event별 사용량으로 정산 흐름을 검증합니다." />
+        <SectionHeader icon={Activity} title="Usage Events" caption="message ingest마다 settled ledger가 실시간 기록됩니다." />
         <div className="data-table">
-          {ledger.map(([event, label, credits, status]) => (
-            <div className="table-row" key={String(event)}>
+          {ledger.length > 0 ? (
+            ledger.map(([event, label, credits, status, createdAt], index) => (
+              <div className="table-row" key={`${event}-${label}-${createdAt}-${index}`}>
+                <span>
+                  <strong>{event}</strong>
+                  <small>{label}</small>
+                </span>
+                <span>{credits} credits</span>
+                <span>{formatTime(String(createdAt))}</span>
+                <StatusPill value={String(status)} />
+              </div>
+            ))
+          ) : (
+            <div className="table-row">
               <span>
-                <strong>{event}</strong>
-                <small>{label}</small>
+                <strong>아직 사용 이벤트가 없습니다.</strong>
+                <small>widget 또는 admin 고객 메시지 테스트로 메시지를 보내면 ledger가 생성됩니다.</small>
               </span>
-              <span>{credits} credits</span>
-              <StatusPill value={String(status)} />
             </div>
-          ))}
+          )}
         </div>
       </section>
     </div>
@@ -1782,8 +2047,10 @@ function ApiLabPage({
   const [aiResult, setAiResult] = useState("");
   const endpoints = [
     ["POST", "/api/v1/tenants", "Tenant 생성"],
+    ["GET", "/api/v1/tenants", "발급된 Tenant 전체 조회"],
     ["GET", "/api/v1/tenants/{tenantId}", "Tenant 조회"],
     ["PATCH", "/api/v1/tenants/{tenantId}/status", "Tenant 상태 변경"],
+    ["DELETE", "/api/v1/tenants/{tenantId}", "Tenant 삭제 상태 전환"],
     ["GET/PATCH", "/api/v1/tenants/{tenantId}/settings", "Tenant 설정 조회/저장"],
     ["GET/PATCH", "/api/v1/tenants/{tenantId}/features", "Feature Gate 조회/토글"],
     ["GET/POST", "/api/v1/tenants/{tenantId}/api-keys", "API Key 관리"],
@@ -1970,6 +2237,57 @@ function enrichConversations(conversations: Conversation[]): Conversation[] {
   return conversations
     .map(enrichConversation)
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+}
+
+function sortTenants(tenants: Tenant[]): Tenant[] {
+  return [...tenants].sort((a, b) => new Date(tenantTimestamp(b)).getTime() - new Date(tenantTimestamp(a)).getTime());
+}
+
+function tenantTimestamp(tenant: Tenant): string {
+  return tenant.createdAt ?? tenant.updatedAt ?? new Date(0).toISOString();
+}
+
+function aggregateDashboardStats(
+  conversations: Conversation[],
+  messagesByConversation: Record<string, ConversationMessage[]>,
+  approvals: ApprovalRequest[]
+) {
+  const messages = conversations.flatMap((conversation) => messagesByConversation[conversation.id] ?? []);
+  const customerMessages = messages.filter((message) => message.senderType === "CUSTOMER");
+  const aiMessages = messages.filter((message) => message.senderType === "AI" || message.aiGenerated);
+  const todayCustomerMessages = customerMessages.filter((message) => isToday(message.createdAt));
+  const todayConversations = conversations.filter((conversation) => isToday(conversation.createdAt));
+  const handoffCount = conversations.filter((conversation) => conversation.status === "HANDOFF").length;
+  const highRiskCount = conversations.filter((conversation) => conversation.riskLevel === "HIGH").length;
+  const pendingApprovals = approvals.filter((approval) => approval.status === "PENDING");
+  const piiMessages = messages.filter((message) => message.hasPii).length;
+
+  return {
+    totalConversations: conversations.length,
+    totalMessages: messages.length,
+    customerMessages: customerMessages.length,
+    aiMessages: aiMessages.length,
+    todayInquiries: todayCustomerMessages.length || todayConversations.length,
+    aiResponseRate: percentage(aiMessages.length, customerMessages.length),
+    handoffCount,
+    handoffRate: percentage(handoffCount, conversations.length),
+    highRiskCount,
+    pendingHighRiskApprovals: pendingApprovals.filter((approval) => approval.riskLevel === "HIGH").length,
+    pendingApprovalRate: percentage(pendingApprovals.length, approvals.length),
+    piiMessages,
+    piiDetectionRate: percentage(piiMessages, messages.length)
+  };
+}
+
+function isToday(value?: string | null) {
+  if (!value) return false;
+  const date = new Date(value);
+  const today = new Date();
+  return (
+    date.getFullYear() === today.getFullYear() &&
+    date.getMonth() === today.getMonth() &&
+    date.getDate() === today.getDate()
+  );
 }
 
 function enrichConversation(conversation: Conversation): Conversation {

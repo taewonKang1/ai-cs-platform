@@ -9,6 +9,14 @@ export type WidgetConfig = {
   customerId?: string;
 };
 
+export type WidgetTenantStatus = "ACTIVE" | "SUSPENDED" | "DELETED" | "UNKNOWN";
+
+export type WidgetTenant = {
+  id: string;
+  name?: string;
+  status: WidgetTenantStatus;
+};
+
 export type ChatRole = "customer" | "ai" | "agent" | "system";
 
 export type ChatMessage = {

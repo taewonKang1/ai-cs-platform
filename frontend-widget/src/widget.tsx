@@ -1,52 +1,84 @@
-import { Bot, MessageCircle, RefreshCcw, Send, ShieldCheck, UserRound, X } from "lucide-react";
+import { Bot, LogOut, MessageCircle, RefreshCcw, Send, ShieldCheck, UserRound, X } from "lucide-react";
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import {
   closeConversation,
   fetchConversationMessages,
+  fetchWidgetTenant,
   getBackendConversationId,
   getConversationId,
   resetConversationId,
   sendWidgetMessage,
   setBackendConversationId
 } from "./api";
-import type { ChatMessage, ConversationMessage, WidgetConfig } from "./types";
+import type { ChatMessage, ConversationMessage, WidgetConfig, WidgetTenantStatus } from "./types";
 import "./styles.css";
 
-const quickReplies = ["배송 언제 와요?", "환불 가능한가요?", "상담원 연결", "주문번호 20260509-1234 확인"];
 const CUSTOMER_IDLE_CLOSE_MS = 30 * 60 * 1000;
 type ClosedConversationReason = "inactivity" | "customer";
 type ClosedConversationState = {
   id: string;
   reason: ClosedConversationReason;
 };
+type LoginFormState = {
+  tenantId: string;
+  widgetKey: string;
+  customerId: string;
+};
 
 export function Widget({ config }: { config: WidgetConfig }) {
+  const initialSession = loadWidgetSession(config);
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>(() => loadMessages(config.tenantId));
+  const [activeConfig, setActiveConfig] = useState<WidgetConfig | null>(initialSession);
+  const [loginForm, setLoginForm] = useState<LoginFormState>(() => ({
+    tenantId: initialSession?.tenantId ?? config.tenantId,
+    widgetKey: initialSession?.widgetKey ?? config.widgetKey,
+    customerId: initialSession?.customerId ?? config.customerId ?? ""
+  }));
+  const [messages, setMessages] = useState<ChatMessage[]>(() => (initialSession ? loadMessages(initialSession.tenantId) : [welcomeMessage()]));
   const [input, setInput] = useState("");
   const [typing, setTyping] = useState(false);
   const [closing, setClosing] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
-  const [conversationId, setConversationIdState] = useState(() => getConversationId(config.tenantId));
-  const [backendConversationId, setBackendConversationIdState] = useState<string | null>(() => getBackendConversationId(config.tenantId));
-  const [closedConversation, setClosedConversationState] = useState<ClosedConversationState | null>(() => loadClosedConversation(config.tenantId));
+  const [tenantStatus, setTenantStatus] = useState<WidgetTenantStatus | null>(null);
+  const [conversationId, setConversationIdState] = useState(() => (initialSession ? getConversationId(initialSession.tenantId) : ""));
+  const [backendConversationId, setBackendConversationIdState] = useState<string | null>(() =>
+    initialSession ? getBackendConversationId(initialSession.tenantId) : null
+  );
+  const [closedConversation, setClosedConversationState] = useState<ClosedConversationState | null>(() =>
+    initialSession ? loadClosedConversation(initialSession.tenantId) : null
+  );
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const isConversationClosed = Boolean(backendConversationId && closedConversation?.id === backendConversationId);
+  const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const activeTenantId = activeConfig?.tenantId;
+  const isConversationClosed = Boolean(activeTenantId && backendConversationId && closedConversation?.id === backendConversationId);
+  const canSendMessages = Boolean(activeConfig && tenantStatus === "ACTIVE" && !offline);
 
   useEffect(() => {
-    localStorage.setItem(messageStorageKey(config.tenantId), JSON.stringify(messages.slice(-40)));
-  }, [config.tenantId, messages]);
+    if (!activeTenantId) return;
+    localStorage.setItem(messageStorageKey(activeTenantId), JSON.stringify(messages.slice(-40)));
+  }, [activeTenantId, messages]);
 
   useEffect(() => {
-    setMessages(loadMessages(config.tenantId));
-    setConversationIdState(getConversationId(config.tenantId));
-    setBackendConversationIdState(getBackendConversationId(config.tenantId));
-    setClosedConversationState(loadClosedConversation(config.tenantId));
-  }, [config.tenantId]);
+    if (!activeTenantId) return;
+    setMessages(loadMessages(activeTenantId));
+    setConversationIdState(getConversationId(activeTenantId));
+    setBackendConversationIdState(getBackendConversationId(activeTenantId));
+    setClosedConversationState(loadClosedConversation(activeTenantId));
+  }, [activeTenantId]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, typing, open]);
+
+  useEffect(() => {
+    const textarea = composerInputRef.current;
+    if (!textarea) return;
+
+    textarea.style.height = "0px";
+    const nextHeight = Math.min(textarea.scrollHeight, 96);
+    textarea.style.height = `${nextHeight}px`;
+    textarea.style.overflowY = textarea.scrollHeight > 96 ? "auto" : "hidden";
+  }, [activeConfig, input, open]);
 
   useEffect(() => {
     const handleOnline = () => setOffline(false);
@@ -60,7 +92,32 @@ export function Widget({ config }: { config: WidgetConfig }) {
   }, []);
 
   useEffect(() => {
-    if (!backendConversationId) return undefined;
+    if (!activeConfig) {
+      setTenantStatus(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    const loadTenantStatus = async () => {
+      try {
+        const tenant = await fetchWidgetTenant(activeConfig);
+        if (!cancelled) setTenantStatus(tenant.status);
+      } catch {
+        if (!cancelled) setTenantStatus("UNKNOWN");
+      }
+    };
+
+    setTenantStatus(null);
+    void loadTenantStatus();
+    const intervalId = window.setInterval(loadTenantStatus, 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [activeConfig]);
+
+  useEffect(() => {
+    if (!activeConfig || !backendConversationId) return undefined;
 
     const sync = () => {
       void syncBackendMessages(backendConversationId);
@@ -68,10 +125,10 @@ export function Widget({ config }: { config: WidgetConfig }) {
     sync();
     const intervalId = window.setInterval(sync, 3000);
     return () => window.clearInterval(intervalId);
-  }, [backendConversationId, closedConversation, config]);
+  }, [activeConfig, backendConversationId, closedConversation]);
 
   useEffect(() => {
-    if (!backendConversationId || isConversationClosed) return undefined;
+    if (!activeConfig || !backendConversationId || isConversationClosed) return undefined;
 
     const lastSentMessage = [...messages]
       .reverse()
@@ -86,12 +143,12 @@ export function Widget({ config }: { config: WidgetConfig }) {
     }, delayMs);
 
     return () => window.clearTimeout(timeoutId);
-  }, [backendConversationId, isConversationClosed, messages]);
+  }, [activeConfig, backendConversationId, isConversationClosed, messages]);
 
   async function submitMessage(text = input) {
     const trimmed = text.trim();
-    if (!trimmed || typing || isConversationClosed) return;
-    clearClosedConversation(config.tenantId);
+    if (!activeConfig || !canSendMessages || !trimmed || typing || isConversationClosed) return;
+    clearClosedConversation(activeConfig.tenantId);
     setClosedConversationState(null);
 
     const customerMessage: ChatMessage = {
@@ -107,10 +164,10 @@ export function Widget({ config }: { config: WidgetConfig }) {
     setTyping(true);
 
     try {
-      const response = await sendWidgetMessage(config, conversationId, trimmed);
+      const response = await sendWidgetMessage(activeConfig, conversationId, trimmed);
       const resolvedConversationId = response.conversationId ?? response.conversation_id;
       if (resolvedConversationId) {
-        setBackendConversationId(config.tenantId, resolvedConversationId);
+        setBackendConversationId(activeConfig.tenantId, resolvedConversationId);
         setBackendConversationIdState(resolvedConversationId);
       }
       setMessages((current) => current.map((message) => (message.id === customerMessage.id ? { ...message, status: "sent" } : message)));
@@ -158,14 +215,15 @@ export function Widget({ config }: { config: WidgetConfig }) {
   }
 
   function retryMessage(message: ChatMessage) {
-    if (isConversationClosed) return;
+    if (!activeConfig || isConversationClosed) return;
     setMessages((current) => current.filter((item) => item.id !== message.id));
     void submitMessage(message.text);
   }
 
   async function syncBackendMessages(conversationIdToSync: string) {
+    if (!activeConfig) return;
     try {
-      const backendMessages = await fetchConversationMessages(config, conversationIdToSync);
+      const backendMessages = await fetchConversationMessages(activeConfig, conversationIdToSync);
       const mapped = backendMessages.map(toChatMessage);
       const nextMessages = [welcomeMessage(), ...mapped];
       if (closedConversation?.id === conversationIdToSync) {
@@ -178,8 +236,9 @@ export function Widget({ config }: { config: WidgetConfig }) {
   }
 
   async function closeForCustomerInactivity(conversationIdToClose: string) {
+    if (!activeConfig) return;
     try {
-      await closeConversation(config, conversationIdToClose);
+      await closeConversation(activeConfig, conversationIdToClose);
     } catch {
       // The local closed state is still useful for the customer view; the next successful poll will reconcile.
     } finally {
@@ -188,10 +247,10 @@ export function Widget({ config }: { config: WidgetConfig }) {
   }
 
   async function closeByCustomer() {
-    if (!backendConversationId || isConversationClosed || closing) return;
+    if (!activeConfig || !backendConversationId || isConversationClosed || closing) return;
     setClosing(true);
     try {
-      await closeConversation(config, backendConversationId);
+      await closeConversation(activeConfig, backendConversationId);
       markConversationClosed(backendConversationId, "customer");
     } catch (error) {
       setMessages((current) =>
@@ -212,15 +271,17 @@ export function Widget({ config }: { config: WidgetConfig }) {
   }
 
   function markConversationClosed(conversationIdToClose: string, reason: ClosedConversationReason) {
+    if (!activeConfig) return;
     const nextClosedConversation = { id: conversationIdToClose, reason };
-    saveClosedConversation(config.tenantId, nextClosedConversation);
+    saveClosedConversation(activeConfig.tenantId, nextClosedConversation);
     setClosedConversationState(nextClosedConversation);
     setMessages((current) => appendClosedMessage(current, conversationIdToClose, reason));
   }
 
   function startNewConversation() {
-    const nextConversationId = resetConversationId(config.tenantId);
-    clearClosedConversation(config.tenantId);
+    if (!activeConfig) return;
+    const nextConversationId = resetConversationId(activeConfig.tenantId);
+    clearClosedConversation(activeConfig.tenantId);
     setConversationIdState(nextConversationId);
     setBackendConversationIdState(null);
     setClosedConversationState(null);
@@ -230,7 +291,51 @@ export function Widget({ config }: { config: WidgetConfig }) {
     setClosing(false);
   }
 
-  const hasUnread = !open && messages.some((message) => message.role !== "customer");
+  function login() {
+    const tenantId = loginForm.tenantId.trim();
+    const widgetKey = loginForm.widgetKey.trim();
+    const customerId = loginForm.customerId.trim();
+    if (!tenantId || !widgetKey) return;
+
+    const nextConfig: WidgetConfig = {
+      ...config,
+      tenantId,
+      widgetKey,
+      customerId: customerId || undefined
+    };
+
+    saveWidgetSession(nextConfig);
+    setActiveConfig(nextConfig);
+    setTenantStatus(null);
+    setMessages(loadMessages(tenantId));
+    setConversationIdState(getConversationId(tenantId));
+    setBackendConversationIdState(getBackendConversationId(tenantId));
+    setClosedConversationState(loadClosedConversation(tenantId));
+    setInput("");
+    setTyping(false);
+    setClosing(false);
+  }
+
+  function logout() {
+    clearWidgetSession();
+    setLoginForm({
+      tenantId: activeConfig?.tenantId ?? config.tenantId,
+      widgetKey: activeConfig?.widgetKey ?? config.widgetKey,
+      customerId: activeConfig?.customerId ?? config.customerId ?? ""
+    });
+    setActiveConfig(null);
+    setTenantStatus(null);
+    setMessages([welcomeMessage()]);
+    setConversationIdState("");
+    setBackendConversationIdState(null);
+    setClosedConversationState(null);
+    setInput("");
+    setTyping(false);
+    setClosing(false);
+  }
+
+  const hasUnread = Boolean(activeConfig) && !open && messages.some((message) => message.role !== "customer");
+  const connection = getConnectionDisplay(activeConfig ? tenantStatus : null, offline);
 
   return (
     <div className={`aics-widget aics-widget--${config.position}`}>
@@ -241,13 +346,25 @@ export function Widget({ config }: { config: WidgetConfig }) {
               <Bot size={20} />
             </div>
             <div className="aics-header-title">
-              <strong>AI 고객지원</strong>
-              <span>{isConversationClosed ? "상담 종료됨" : typing ? "답변 작성 중" : "보안 마스킹 활성"}</span>
+              <strong>{activeConfig ? "AI 고객지원" : "위젯 로그인"}</strong>
+              {activeConfig ? (
+                <span className={`aics-connection aics-connection--${connection.tone}`}>
+                  <span className="aics-connection-dot" />
+                  {connection.label}
+                </span>
+              ) : (
+                <span>Tenant와 Widget Key 입력</span>
+              )}
             </div>
             <div className="aics-header-actions">
-              {backendConversationId && !isConversationClosed ? (
+              {activeConfig && backendConversationId && !isConversationClosed ? (
                 <button className="aics-end-button" onClick={() => void closeByCustomer()} disabled={closing}>
                   {closing ? "종료 중" : "상담 종료"}
+                </button>
+              ) : null}
+              {activeConfig ? (
+                <button className="aics-icon-button" onClick={logout} aria-label="로그아웃" title="로그아웃">
+                  <LogOut size={17} />
                 </button>
               ) : null}
               <button className="aics-icon-button" onClick={() => setOpen(false)} aria-label="채팅 닫기">
@@ -256,49 +373,85 @@ export function Widget({ config }: { config: WidgetConfig }) {
             </div>
           </header>
 
-          {offline ? <div className="aics-banner">네트워크가 불안정합니다. 연결 후 다시 전송해주세요.</div> : null}
-
-          <div className="aics-secure-line">
-            <ShieldCheck size={15} />
-            <span>개인정보는 AI 처리 전에 마스킹됩니다.</span>
-          </div>
-
-          <div className="aics-messages" ref={scrollRef} aria-live="polite">
-            {messages.map((message) => (
-              <MessageBubble key={message.id} message={message} onRetry={() => retryMessage(message)} />
-            ))}
-            {typing ? <TypingIndicator /> : null}
-          </div>
-
-          {isConversationClosed ? (
-            <div className="aics-ended-panel">
-              <span>상담이 종료되었습니다.</span>
-              <button onClick={startNewConversation}>새 상담 시작</button>
-            </div>
+          {!activeConfig ? (
+            <form
+              className="aics-login-panel"
+              onSubmit={(event) => {
+                event.preventDefault();
+                login();
+              }}
+            >
+              <label className="aics-login-field">
+                <span>Tenant ID</span>
+                <input
+                  value={loginForm.tenantId}
+                  onChange={(event) => setLoginForm((current) => ({ ...current, tenantId: event.target.value }))}
+                  autoComplete="off"
+                  placeholder="tenant id"
+                />
+              </label>
+              <label className="aics-login-field">
+                <span>Widget Key</span>
+                <input
+                  value={loginForm.widgetKey}
+                  onChange={(event) => setLoginForm((current) => ({ ...current, widgetKey: event.target.value }))}
+                  autoComplete="off"
+                  placeholder="widget key"
+                  type="password"
+                />
+              </label>
+              <label className="aics-login-field">
+                <span>Customer ID</span>
+                <input
+                  value={loginForm.customerId}
+                  onChange={(event) => setLoginForm((current) => ({ ...current, customerId: event.target.value }))}
+                  autoComplete="off"
+                  placeholder="선택 입력"
+                />
+              </label>
+              <button className="aics-login-button" disabled={!loginForm.tenantId.trim() || !loginForm.widgetKey.trim()}>
+                위젯 로그인
+              </button>
+            </form>
           ) : (
-            <>
-              <div className="aics-quick-replies">
-                {quickReplies.map((reply) => (
-                  <button key={reply} onClick={() => void submitMessage(reply)}>
-                    {reply}
-                  </button>
-                ))}
+            <div className="aics-chat-body">
+              {offline ? <div className="aics-banner">네트워크가 불안정합니다. 연결 후 다시 전송해주세요.</div> : null}
+
+              <div className="aics-secure-line">
+                <ShieldCheck size={15} />
+                <span>개인정보는 AI 처리 전에 마스킹됩니다.</span>
               </div>
 
-              <footer className="aics-composer">
-                <textarea
-                  value={input}
-                  onChange={(event) => setInput(event.target.value.slice(0, 800))}
-                  onKeyDown={handleKeyDown}
-                  placeholder="문의 내용을 입력하세요"
-                  rows={1}
-                  aria-label="메시지 입력"
-                />
-                <button onClick={() => void submitMessage()} disabled={!input.trim() || typing} aria-label="메시지 보내기">
-                  <Send size={18} />
-                </button>
-              </footer>
-            </>
+              <div className="aics-messages" ref={scrollRef} aria-live="polite">
+                {messages.map((message) => (
+                  <MessageBubble key={message.id} message={message} onRetry={() => retryMessage(message)} />
+                ))}
+                {typing ? <TypingIndicator /> : null}
+              </div>
+
+              {isConversationClosed ? (
+                <div className="aics-ended-panel">
+                  <span>상담이 종료되었습니다.</span>
+                  <button onClick={startNewConversation}>새 상담 시작</button>
+                </div>
+              ) : (
+                <footer className="aics-composer">
+                  <textarea
+                    ref={composerInputRef}
+                    value={input}
+                    onChange={(event) => setInput(event.target.value.slice(0, 800))}
+                    onKeyDown={handleKeyDown}
+                    placeholder={canSendMessages ? "문의 내용을 입력하세요" : "현재 상담 연결이 불가능합니다"}
+                    rows={1}
+                    aria-label="메시지 입력"
+                    disabled={!canSendMessages}
+                  />
+                  <button onClick={() => void submitMessage()} disabled={!input.trim() || typing || !canSendMessages} aria-label="메시지 보내기">
+                    <Send size={18} />
+                  </button>
+                </footer>
+              )}
+            </div>
           )}
         </section>
       ) : (
@@ -309,6 +462,55 @@ export function Widget({ config }: { config: WidgetConfig }) {
       )}
     </div>
   );
+}
+
+function loadWidgetSession(defaultConfig: WidgetConfig): WidgetConfig | null {
+  try {
+    const stored = localStorage.getItem(widgetSessionStorageKey());
+    if (!stored) return null;
+    const parsed = JSON.parse(stored) as Partial<WidgetConfig>;
+    const tenantId = parsed.tenantId?.trim();
+    const widgetKey = parsed.widgetKey?.trim();
+    if (!tenantId || !widgetKey) return null;
+    return {
+      ...defaultConfig,
+      tenantId,
+      widgetKey,
+      customerId: parsed.customerId?.trim() || undefined
+    };
+  } catch {
+    localStorage.removeItem(widgetSessionStorageKey());
+    return null;
+  }
+}
+
+function saveWidgetSession(config: WidgetConfig) {
+  localStorage.setItem(
+    widgetSessionStorageKey(),
+    JSON.stringify({
+      tenantId: config.tenantId,
+      widgetKey: config.widgetKey,
+      customerId: config.customerId ?? ""
+    })
+  );
+}
+
+function clearWidgetSession() {
+  localStorage.removeItem(widgetSessionStorageKey());
+}
+
+function widgetSessionStorageKey() {
+  return "aics-widget-auth-session";
+}
+
+function getConnectionDisplay(status: WidgetTenantStatus | null, offline: boolean): { label: string; tone: "connected" | "pending" | "disconnected" } {
+  if (offline || status === "DELETED" || status === "UNKNOWN") {
+    return { label: "연결 끊김", tone: "disconnected" };
+  }
+  if (!status || status === "SUSPENDED") {
+    return { label: "연결 대기중", tone: "pending" };
+  }
+  return { label: "연결됨", tone: "connected" };
 }
 
 function MessageBubble({ message, onRetry }: { message: ChatMessage; onRetry: () => void }) {

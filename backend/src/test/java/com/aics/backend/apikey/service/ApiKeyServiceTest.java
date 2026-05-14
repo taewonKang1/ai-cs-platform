@@ -7,6 +7,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -33,13 +34,13 @@ class ApiKeyServiceTest {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(anyString())).thenReturn(API_KEY_ID + "|" + TENANT_ID);
 
-        Optional<TenantApiKey> result = service.validateApiKey("raw-api-key");
+        Optional<TenantApiKey> result = service.validateApiKey(TENANT_ID, "raw-api-key");
 
         assertThat(result).isPresent();
         assertThat(result.get().getId()).isEqualTo(API_KEY_ID);
         assertThat(result.get().getTenantId()).isEqualTo(TENANT_ID);
         assertThat(result.get().getStatus()).isEqualTo(TenantApiKey.ApiKeyStatus.ACTIVE);
-        verify(repository, never()).findByApiKeyHash(anyString());
+        verify(repository, never()).findByTenantIdAndApiKeyHashOrderByCreatedAtDesc(eq(TENANT_ID), anyString());
     }
 
     @Test
@@ -47,9 +48,9 @@ class ApiKeyServiceTest {
         TenantApiKey activeApiKey = activeApiKey();
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(anyString())).thenReturn(null);
-        when(repository.findByApiKeyHash(anyString())).thenReturn(Optional.of(activeApiKey));
+        when(repository.findByTenantIdAndApiKeyHashOrderByCreatedAtDesc(eq(TENANT_ID), anyString())).thenReturn(List.of(activeApiKey));
 
-        Optional<TenantApiKey> result = service.validateApiKey("raw-api-key");
+        Optional<TenantApiKey> result = service.validateApiKey(TENANT_ID, "raw-api-key");
 
         assertThat(result).contains(activeApiKey);
         verify(valueOperations).set(anyString(), eq(API_KEY_ID + "|" + TENANT_ID), eq(Duration.ofSeconds(300)));

@@ -7,6 +7,7 @@ import com.aics.backend.tenant.repository.TenantSettingRepository;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -32,6 +33,10 @@ public class TenantService {
         return tenantRepository.save(tenant);
     }
 
+    public List<Tenant> getTenants() {
+        return tenantRepository.findAllByOrderByCreatedAtDesc();
+    }
+
     public Optional<Tenant> getTenant(UUID tenantId) {
         return tenantRepository.findById(tenantId);
     }
@@ -41,6 +46,10 @@ public class TenantService {
         tenant.setStatus(status);
         tenant.setUpdatedAt(LocalDateTime.now());
         return tenantRepository.save(tenant);
+    }
+
+    public Tenant deleteTenant(UUID tenantId) {
+        return updateTenantStatus(tenantId, Tenant.TenantStatus.DELETED);
     }
 
     public TenantSetting getTenantSettings(UUID tenantId) {

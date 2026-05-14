@@ -8,6 +8,7 @@ import type {
   AuditLog,
   ApprovalRequest,
   FeatureFlag,
+  KnowledgeDocument,
   MessageIngestResponse,
   Tenant,
   TenantApiKey,
@@ -18,16 +19,19 @@ export class BackendApi {
   constructor(private readonly baseUrl: string) {}
 
   async request<T>(path: string, init?: RequestInit): Promise<T> {
+    const isMultipartRequest = init?.body instanceof FormData;
     const body =
-      typeof init?.body === "string" && isJsonRequest(init)
+      !isMultipartRequest && typeof init?.body === "string" && isJsonRequest(init)
         ? JSON.stringify(toSnakeCaseKeys(JSON.parse(init.body)))
         : init?.body;
 
     const response = await fetch(`${this.baseUrl}${path}`, {
-      headers: {
-        "Content-Type": "application/json",
-        ...(init?.headers ?? {})
-      },
+      headers: isMultipartRequest
+        ? init?.headers
+        : {
+            "Content-Type": "application/json",
+            ...(init?.headers ?? {})
+          },
       ...init,
       body
     });
@@ -54,6 +58,10 @@ export class BackendApi {
     });
   }
 
+  getTenants() {
+    return this.request<Tenant[]>("/api/v1/tenants");
+  }
+
   getTenant(tenantId: string) {
     return this.request<Tenant>(`/api/v1/tenants/${tenantId}`);
   }
@@ -62,6 +70,12 @@ export class BackendApi {
     return this.request<Tenant>(`/api/v1/tenants/${tenantId}/status`, {
       method: "PATCH",
       body: JSON.stringify({ status })
+    });
+  }
+
+  deleteTenant(tenantId: string) {
+    return this.request<Tenant>(`/api/v1/tenants/${tenantId}`, {
+      method: "DELETE"
     });
   }
 
@@ -212,6 +226,27 @@ export class BackendApi {
         body: JSON.stringify({ enabled })
       }
     );
+  }
+
+  uploadAndIndexKnowledgeDocument(body: { title: string; docType: string; file: File }) {
+    const form = new FormData();
+    form.append("title", body.title);
+    form.append("docType", body.docType);
+    form.append("file", body.file);
+
+    return this.request<{
+      documentId: number;
+      title: string;
+      docType: string;
+      fileName: string;
+      filePath: string;
+      status: KnowledgeDocument["status"];
+      chunkCount: number;
+      sampleChunks: string[];
+    }>("/api/v1/knowledge/documents/index", {
+      method: "POST",
+      body: form
+    });
   }
 
   getAuditLogs(tenantId: string) {

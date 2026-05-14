@@ -1,4 +1,4 @@
-import type { BackendEnvelope, ConversationMessage, MessageIngestResponse, WidgetConfig } from "./types";
+import type { BackendEnvelope, ConversationMessage, MessageIngestResponse, WidgetConfig, WidgetTenant } from "./types";
 
 export async function sendWidgetMessage(
   config: WidgetConfig,
@@ -85,6 +85,27 @@ export async function closeConversation(config: WidgetConfig, conversationId: st
   }
 }
 
+export async function fetchWidgetTenant(config: WidgetConfig): Promise<WidgetTenant> {
+  const response = await fetch(`${config.backendUrl.replace(/\/$/, "")}/api/v1/tenants/${config.tenantId}`);
+  const payload = (await response.json().catch(() => null)) as BackendEnvelope<WidgetTenant> | WidgetTenant | null;
+  if (!response.ok) {
+    throw new Error(extractError(payload) ?? `HTTP ${response.status}`);
+  }
+
+  if (payload && typeof payload === "object" && "success" in payload) {
+    if (!payload.success || !payload.data) {
+      throw new Error(payload.message ?? "Backend request failed");
+    }
+    return normalizeTenant(payload.data);
+  }
+
+  if (!payload) {
+    throw new Error("Empty response from backend");
+  }
+
+  return normalizeTenant(payload as WidgetTenant);
+}
+
 export function getCustomerId(tenantId: string): string {
   const key = `aics-widget-customer-${tenantId}`;
   const stored = localStorage.getItem(key);
@@ -146,4 +167,13 @@ function extractError(payload: unknown): string | null {
     return typeof message === "string" ? message : null;
   }
   return null;
+}
+
+function normalizeTenant(tenant: WidgetTenant): WidgetTenant {
+  const rawStatus = String((tenant as unknown as { status?: string }).status ?? "UNKNOWN").toUpperCase();
+  return {
+    id: tenant.id,
+    name: tenant.name,
+    status: rawStatus === "ACTIVE" || rawStatus === "SUSPENDED" || rawStatus === "DELETED" ? rawStatus : "UNKNOWN"
+  };
 }

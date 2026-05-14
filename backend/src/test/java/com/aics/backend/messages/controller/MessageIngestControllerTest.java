@@ -10,8 +10,11 @@ import com.aics.backend.global.ratelimit.RateLimitExceededException;
 import com.aics.backend.global.ratelimit.RateLimitResult;
 import com.aics.backend.global.ratelimit.RateLimitService;
 import com.aics.backend.global.response.ApiResponse;
+import com.aics.backend.billing.service.BillingService;
 import com.aics.backend.pii.dto.PiiMaskingResponse;
 import com.aics.backend.pii.service.PiiService;
+import com.aics.backend.tenant.entity.Tenant;
+import com.aics.backend.tenant.service.TenantService;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -40,13 +43,17 @@ class MessageIngestControllerTest {
     private final PiiService piiService = mock(PiiService.class);
     private final ConversationService conversationService = mock(ConversationService.class);
     private final AgentExecutionService agentExecutionService = mock(AgentExecutionService.class);
+    private final BillingService billingService = mock(BillingService.class);
+    private final TenantService tenantService = mock(TenantService.class);
 
     private final MessageIngestController controller = new MessageIngestController(
             apiKeyService,
             rateLimitService,
             piiService,
             conversationService,
-            agentExecutionService
+            agentExecutionService,
+            billingService,
+            tenantService
     );
 
     @Test
@@ -65,7 +72,8 @@ class MessageIngestControllerTest {
         );
 
         allowRateLimit();
-        when(apiKeyService.validateApiKey("api-key")).thenReturn(Optional.of(apiKey));
+        allowTenant();
+        when(apiKeyService.validateApiKey(TENANT_ID, "api-key")).thenReturn(Optional.of(apiKey));
         when(conversationService.createConversation(TENANT_ID, "WEB", "external-1", "customer-1"))
                 .thenReturn(conversation);
         when(piiService.maskText(anyString(), eq(TENANT_ID), eq(text), isNull(), isNull()))
@@ -96,7 +104,8 @@ class MessageIngestControllerTest {
         Conversation conversation = conversation(CONVERSATION_ID);
 
         allowRateLimit();
-        when(apiKeyService.validateApiKey("api-key")).thenReturn(Optional.of(apiKey));
+        allowTenant();
+        when(apiKeyService.validateApiKey(TENANT_ID, "api-key")).thenReturn(Optional.of(apiKey));
         when(conversationService.createConversation(TENANT_ID, "WEB", "external-1", "customer-1"))
                 .thenReturn(conversation);
         when(piiService.maskText(anyString(), eq(TENANT_ID), eq(text), isNull(), isNull()))
@@ -122,21 +131,22 @@ class MessageIngestControllerTest {
 
     @Test
     void rejectsMessageIngestWhenRateLimitExceeded() {
+        allowTenant();
         when(apiKeyService.fingerprintApiKey("api-key")).thenReturn("hashed-api-key");
-        when(rateLimitService.consumeMessageIngest("api-key:hashed-api-key"))
+        when(rateLimitService.consumeMessageIngest("api-key:" + TENANT_ID + ":hashed-api-key"))
                 .thenReturn(RateLimitResult.denied(60, 0, Duration.ofSeconds(5)));
 
         assertThatThrownBy(() -> controller.ingest(request("안녕하세요")))
                 .isInstanceOf(RateLimitExceededException.class)
                 .hasMessage("Message ingest rate limit exceeded");
 
-        verify(apiKeyService, never()).validateApiKey("api-key");
+        verify(apiKeyService, never()).validateApiKey(TENANT_ID, "api-key");
         verifyNoInteractions(piiService, conversationService, agentExecutionService);
     }
 
     private MessageIngestController.MessageIngestRequest request(String text) {
         return new MessageIngestController.MessageIngestRequest(
-                null,
+                TENANT_ID.toString(),
                 "WEB",
                 "customer-1",
                 "external-1",
@@ -149,8 +159,15 @@ class MessageIngestControllerTest {
 
     private void allowRateLimit() {
         when(apiKeyService.fingerprintApiKey("api-key")).thenReturn("hashed-api-key");
-        when(rateLimitService.consumeMessageIngest("api-key:hashed-api-key"))
+        when(rateLimitService.consumeMessageIngest("api-key:" + TENANT_ID + ":hashed-api-key"))
                 .thenReturn(RateLimitResult.allowed(60, 59));
+    }
+
+    private void allowTenant() {
+        Tenant tenant = new Tenant();
+        tenant.setId(TENANT_ID);
+        tenant.setStatus(Tenant.TenantStatus.ACTIVE);
+        when(tenantService.getTenant(TENANT_ID)).thenReturn(Optional.of(tenant));
     }
 
     private TenantApiKey activeApiKey(UUID tenantId) {

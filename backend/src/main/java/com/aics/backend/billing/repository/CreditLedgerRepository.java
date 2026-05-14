@@ -8,5 +8,6 @@ import java.util.UUID;
 
 public interface CreditLedgerRepository extends JpaRepository<CreditLedger, UUID> {
     List<CreditLedger> findByTenantId(UUID tenantId);
+    List<CreditLedger> findByTenantIdOrderByCreatedAtDesc(UUID tenantId);
     List<CreditLedger> findByConversationId(UUID conversationId);
 }
