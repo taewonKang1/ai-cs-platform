@@ -46,20 +46,29 @@ public class MessageIngestController {
         if (request.apiKey() == null || request.apiKey().isBlank()) {
             return ApiResponse.error("Invalid API Key");
         }
+        if (request.tenantId() == null || request.tenantId().isBlank()) {
+            return ApiResponse.error("Invalid tenant_id");
+        }
+
+        UUID tenantId;
+        try {
+            tenantId = UUID.fromString(request.tenantId());
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.error("Invalid tenant_id");
+        }
 
         RateLimitResult rateLimit = rateLimitService.consumeMessageIngest(
-                "api-key:" + apiKeyService.fingerprintApiKey(request.apiKey())
+                "api-key:" + tenantId + ":" + apiKeyService.fingerprintApiKey(request.apiKey())
         );
         if (!rateLimit.allowed()) {
             throw new RateLimitExceededException("Message ingest rate limit exceeded", rateLimit);
         }
 
         // Validate API Key
-        var apiKeyOpt = apiKeyService.validateApiKey(request.apiKey());
+        var apiKeyOpt = apiKeyService.validateApiKey(tenantId, request.apiKey());
         if (apiKeyOpt.isEmpty()) {
             return ApiResponse.error("Invalid API Key");
         }
-        UUID tenantId = apiKeyOpt.get().getTenantId();
 
         // Create or get conversation
         Conversation conversation = conversationService.createConversation(
@@ -106,6 +115,16 @@ public class MessageIngestController {
                     conversation.getId().toString(),
                     "HANDOFF",
                     new Reply("SAFE_HANDOFF", PII_SAFE_HANDOFF_REPLY)
+            ));
+        }
+
+        if (conversation.getStatus() == Conversation.ConversationStatus.HANDOFF) {
+            return ApiResponse.success(new MessageIngestResponse(
+                    true,
+                    traceId,
+                    conversation.getId().toString(),
+                    "HANDOFF",
+                    new Reply("HUMAN_AGENT_PENDING", "상담원이 대화를 확인 중입니다.")
             ));
         }
 

@@ -38,6 +38,14 @@ public class ApiKeyService {
 
     public TenantApiKey createApiKey(UUID tenantId, String rawApiKey) {
         String hash = hashApiKey(rawApiKey);
+        Optional<TenantApiKey> existingActiveKey = apiKeyRepository.findByTenantIdAndApiKeyHashOrderByCreatedAtDesc(tenantId, hash).stream()
+                .filter(key -> key.getStatus() == TenantApiKey.ApiKeyStatus.ACTIVE)
+                .findFirst();
+        if (existingActiveKey.isPresent()) {
+            cacheActiveApiKey(hash, existingActiveKey.get());
+            return existingActiveKey.get();
+        }
+
         TenantApiKey apiKey = new TenantApiKey();
         apiKey.setTenantId(tenantId);
         apiKey.setApiKeyHash(hash);
@@ -54,13 +62,23 @@ public class ApiKeyService {
 
     public Optional<TenantApiKey> validateApiKey(String rawApiKey) {
         String hash = hashApiKey(rawApiKey);
-        Optional<TenantApiKey> cached = readCachedActiveApiKey(hash);
+        Optional<TenantApiKey> activeApiKey = apiKeyRepository.findByApiKeyHashOrderByCreatedAtDesc(hash).stream()
+                .filter(key -> key.getStatus() == TenantApiKey.ApiKeyStatus.ACTIVE)
+                .findFirst();
+        activeApiKey.ifPresent(key -> cacheActiveApiKey(hash, key));
+        return activeApiKey;
+    }
+
+    public Optional<TenantApiKey> validateApiKey(UUID tenantId, String rawApiKey) {
+        String hash = hashApiKey(rawApiKey);
+        Optional<TenantApiKey> cached = readCachedActiveApiKey(tenantId, hash);
         if (cached.isPresent()) {
             return cached;
         }
 
-        Optional<TenantApiKey> activeApiKey = apiKeyRepository.findByApiKeyHash(hash)
-                .filter(key -> key.getStatus() == TenantApiKey.ApiKeyStatus.ACTIVE);
+        Optional<TenantApiKey> activeApiKey = apiKeyRepository.findByTenantIdAndApiKeyHashOrderByCreatedAtDesc(tenantId, hash).stream()
+                .filter(key -> key.getStatus() == TenantApiKey.ApiKeyStatus.ACTIVE)
+                .findFirst();
         activeApiKey.ifPresent(key -> cacheActiveApiKey(hash, key));
         return activeApiKey;
     }
@@ -71,7 +89,7 @@ public class ApiKeyService {
         apiKey.setSuspendedReason(reason);
         apiKey.setSuspendedAt(LocalDateTime.now());
         TenantApiKey saved = apiKeyRepository.save(apiKey);
-        evictActiveApiKey(apiKey.getApiKeyHash());
+        evictActiveApiKey(apiKey.getTenantId(), apiKey.getApiKeyHash());
         return saved;
     }
 
@@ -80,7 +98,7 @@ public class ApiKeyService {
         apiKey.setStatus(TenantApiKey.ApiKeyStatus.REVOKED);
         apiKey.setRevokedAt(LocalDateTime.now());
         TenantApiKey saved = apiKeyRepository.save(apiKey);
-        evictActiveApiKey(apiKey.getApiKeyHash());
+        evictActiveApiKey(apiKey.getTenantId(), apiKey.getApiKeyHash());
         return saved;
     }
 
@@ -88,22 +106,26 @@ public class ApiKeyService {
         return hashApiKey(rawApiKey);
     }
 
-    private Optional<TenantApiKey> readCachedActiveApiKey(String apiKeyHash) {
+    private Optional<TenantApiKey> readCachedActiveApiKey(UUID tenantId, String apiKeyHash) {
         try {
-            String value = redisTemplate.opsForValue().get(ACTIVE_API_KEY_CACHE_PREFIX + apiKeyHash);
+            String value = redisTemplate.opsForValue().get(activeApiKeyCacheKey(tenantId, apiKeyHash));
             if (value == null || value.isBlank()) {
                 return Optional.empty();
             }
 
             String[] parts = value.split("\\" + CACHE_SEPARATOR, 2);
             if (parts.length != 2) {
-                evictActiveApiKey(apiKeyHash);
+                evictActiveApiKey(tenantId, apiKeyHash);
                 return Optional.empty();
             }
 
             TenantApiKey apiKey = new TenantApiKey();
             apiKey.setId(UUID.fromString(parts[0]));
             apiKey.setTenantId(UUID.fromString(parts[1]));
+            if (!tenantId.equals(apiKey.getTenantId())) {
+                evictActiveApiKey(tenantId, apiKeyHash);
+                return Optional.empty();
+            }
             apiKey.setApiKeyHash(apiKeyHash);
             apiKey.setStatus(TenantApiKey.ApiKeyStatus.ACTIVE);
             return Optional.of(apiKey);
@@ -120,18 +142,22 @@ public class ApiKeyService {
 
         try {
             String value = apiKey.getId() + CACHE_SEPARATOR + apiKey.getTenantId();
-            redisTemplate.opsForValue().set(ACTIVE_API_KEY_CACHE_PREFIX + apiKeyHash, value, apiKeyCacheTtl);
+            redisTemplate.opsForValue().set(activeApiKeyCacheKey(apiKey.getTenantId(), apiKeyHash), value, apiKeyCacheTtl);
         } catch (RuntimeException e) {
             log.warn("Redis API key cache write failed.", e);
         }
     }
 
-    private void evictActiveApiKey(String apiKeyHash) {
+    private void evictActiveApiKey(UUID tenantId, String apiKeyHash) {
         try {
-            redisTemplate.delete(ACTIVE_API_KEY_CACHE_PREFIX + apiKeyHash);
+            redisTemplate.delete(activeApiKeyCacheKey(tenantId, apiKeyHash));
         } catch (RuntimeException e) {
             log.warn("Redis API key cache eviction failed.", e);
         }
+    }
+
+    private String activeApiKeyCacheKey(UUID tenantId, String apiKeyHash) {
+        return ACTIVE_API_KEY_CACHE_PREFIX + tenantId + CACHE_SEPARATOR + apiKeyHash;
     }
 
     private String hashApiKey(String rawApiKey) {

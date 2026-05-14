@@ -9,7 +9,7 @@ export type WidgetConfig = {
   customerId?: string;
 };
 
-export type ChatRole = "customer" | "ai" | "system";
+export type ChatRole = "customer" | "ai" | "agent" | "system";
 
 export type ChatMessage = {
   id: string;
@@ -23,6 +23,18 @@ export type BackendEnvelope<T> = {
   success: boolean;
   data: T | null;
   message: string | null;
+};
+
+export type ConversationMessage = {
+  id: string;
+  conversationId: string;
+  senderType: "CUSTOMER" | "AI" | "HUMAN_AGENT" | "ADMIN";
+  rawMessageEncrypted?: string | null;
+  maskedMessage: string;
+  hasPii: boolean;
+  piiDetectedCount: number;
+  aiGenerated: boolean;
+  createdAt: string;
 };
 
 export type MessageIngestResponse = {

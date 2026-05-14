@@ -91,6 +91,21 @@ export type MessageIngestResponse = {
   };
 };
 
+export type AgentAssistResponse = {
+  answer: string;
+  intentName?: string;
+  handlingType?: string;
+  confidence?: number;
+  sources?: Array<{
+    documentId?: number | null;
+    chunkId?: string | null;
+    title?: string | null;
+    score?: number | null;
+  }>;
+  llmProvider?: string | null;
+  llmModel?: string | null;
+};
+
 export type CreditBalance = {
   tenantId: string;
   planId: string;

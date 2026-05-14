@@ -498,6 +498,21 @@ button:disabled {
   padding: 0 9px;
 }
 
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid #b7dfd0;
+  border-radius: 999px;
+  background: #eefaf5;
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 900;
+}
+
 .search-box {
   display: flex;
   align-items: center;
@@ -610,6 +625,11 @@ button:disabled {
   border-color: #cbe8dc;
 }
 
+.message-bubble.raw-visible {
+  border-color: #d9b35f;
+  background: #fff8e7;
+}
+
 .message-meta {
   display: flex;
   align-items: center;
@@ -625,6 +645,7 @@ button:disabled {
 }
 
 .pii-chip,
+.raw-chip,
 .status-pill,
 .risk-pill,
 .method {
@@ -642,6 +663,11 @@ button:disabled {
 .pii-chip {
   background: var(--amber-soft);
   color: var(--amber);
+}
+
+.raw-chip {
+  background: #fff0c2;
+  color: #8a5a00;
 }
 
 .status-pill {
@@ -698,15 +724,89 @@ button:disabled {
   color: var(--red);
 }
 
-.composer {
+.composer,
+.agent-reply-panel,
+.customer-test-panel {
   display: grid;
-  grid-template-columns: 1fr auto;
   gap: 10px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
 
+.composer {
+  grid-template-columns: 1fr auto;
+}
+
+.agent-reply-panel {
+  margin-top: 2px;
+  padding: 12px;
+  border: 1px solid #b7dfd0;
+  border-radius: 8px;
+  background: #f3fbf7;
+}
+
+.agent-reply-panel .primary-button {
+  justify-self: end;
+}
+
+.customer-test-panel {
+  padding: 12px;
+  border: 1px solid #c9d8f0;
+  border-radius: 8px;
+  background: #f5f8ff;
+}
+
+.customer-test-panel .composer-title {
+  color: #1f3b6d;
+}
+
+.customer-test-panel .composer-title span {
+  color: #64748b;
+}
+
+.composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.composer-actions > span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.customer-send-button {
+  border-color: #b9cbea;
+  background: #ffffff;
+  color: #1f3b6d;
+}
+
+.customer-send-button:hover:not(:disabled) {
+  border-color: #8fb0e3;
+  background: #eef4ff;
+}
+
+.composer-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.composer-title span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .composer textarea,
+.agent-reply-panel textarea,
+.customer-test-panel textarea,
+.agent-assist-panel textarea,
 .lab-textarea,
 .form-grid textarea,
 .reason-input {
@@ -742,6 +842,8 @@ button:disabled {
 }
 
 .evidence-list,
+.agent-assist-panel,
+.conversation-context-box,
 .secure-box {
   display: grid;
   gap: 6px;
@@ -749,6 +851,103 @@ button:disabled {
   border: 1px solid var(--line);
   border-radius: 7px;
   background: #fbfcfc;
+}
+
+.agent-assist-panel {
+  gap: 10px;
+}
+
+.conversation-context-box {
+  gap: 10px;
+}
+
+.context-box-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.context-box-header span,
+.context-hint,
+.context-empty {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.context-message-list {
+  display: grid;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.context-message-item {
+  display: grid;
+  gap: 5px;
+  padding: 9px;
+  border: 1px solid #e0e8e5;
+  border-radius: 7px;
+  background: #ffffff;
+}
+
+.context-message-item div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.context-message-item div strong {
+  color: var(--text);
+}
+
+.context-message-item div span {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #fff4dd;
+  color: var(--amber);
+}
+
+.context-message-item p {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.agent-assist-panel textarea {
+  min-height: 92px;
+}
+
+.agent-assist-panel .secondary-button {
+  justify-self: start;
+}
+
+.assist-result {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid #d9e6e1;
+  border-radius: 7px;
+  background: #ffffff;
+}
+
+.assist-result p {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.assist-result small {
+  color: var(--muted);
+  font-weight: 800;
 }
 
 .secure-box {

@@ -38,6 +38,7 @@ import {
 } from "./mockData";
 import type {
   AdminConfig,
+  AgentAssistResponse,
   AuditLog,
   ApprovalRequest,
   Conversation,
@@ -147,6 +148,11 @@ export default function App() {
     query: ""
   });
   const [ingestText, setIngestText] = useState("주문번호 20260509-1234 환불 가능한가요?");
+  const [agentReplyText, setAgentReplyText] = useState("확인했습니다. 요청하신 내용은 상담원이 이어서 안내드리겠습니다.");
+  const [assistQuestion, setAssistQuestion] = useState("이 고객에게 어떤 정책을 확인해서 안내하면 좋을까?");
+  const [assistResult, setAssistResult] = useState<AgentAssistResponse | null>(null);
+  const [assistLoading, setAssistLoading] = useState(false);
+  const [revealedRawMessageIds, setRevealedRawMessageIds] = useState<Set<string>>(() => new Set());
   const [labResult, setLabResult] = useState("");
   const [newApiKey, setNewApiKey] = useState("dev-widget-key-final");
   const [rawReason, setRawReason] = useState("");
@@ -192,8 +198,11 @@ export default function App() {
     if (conversationResult.status === "fulfilled") {
       successCount += 1;
       if (conversationResult.value.length > 0) {
-        setConversations(enrichConversations(conversationResult.value));
-        setSelectedConversationId((current) => current || conversationResult.value[0]?.id || "");
+        const liveConversations = enrichConversations(conversationResult.value);
+        setConversations(liveConversations);
+        setSelectedConversationId((current) =>
+          liveConversations.some((conversation) => conversation.id === current) ? current : liveConversations[0]?.id || ""
+        );
       }
     }
     if (apiKeyResult.status === "fulfilled") {
@@ -251,6 +260,28 @@ export default function App() {
     });
   }, [api, config.tenantId]);
 
+  const refreshInbox = useCallback(async () => {
+    if (!isUuid(config.tenantId)) {
+      return;
+    }
+
+    const liveConversations = enrichConversations(await api.getConversations(config.tenantId));
+    setConversations(liveConversations);
+
+    const nextSelectedId = liveConversations.some((conversation) => conversation.id === selectedConversationId)
+      ? selectedConversationId
+      : liveConversations[0]?.id ?? "";
+
+    if (nextSelectedId && nextSelectedId !== selectedConversationId) {
+      setSelectedConversationId(nextSelectedId);
+    }
+
+    if (nextSelectedId) {
+      const messages = await api.getMessages(nextSelectedId);
+      setMessagesByConversation((current) => ({ ...current, [nextSelectedId]: messages }));
+    }
+  }, [api, config.tenantId, selectedConversationId]);
+
   useEffect(() => {
     localStorage.setItem("aics-admin-config", JSON.stringify(config));
   }, [config]);
@@ -264,6 +295,16 @@ export default function App() {
       void loadMessages(selectedConversationId);
     }
   }, [selectedConversationId]);
+
+  useEffect(() => {
+    if (page !== "conversations" || !isUuid(config.tenantId)) {
+      return undefined;
+    }
+
+    void refreshInbox();
+    const intervalId = window.setInterval(() => void refreshInbox(), 3000);
+    return () => window.clearInterval(intervalId);
+  }, [page, config.tenantId, refreshInbox]);
 
   async function loadMessages(conversationId: string) {
     try {
@@ -302,7 +343,7 @@ export default function App() {
       return;
     }
 
-    const conversationId = selectedConversation?.id ?? `conv_${Date.now()}`;
+    const conversationId = selectedConversation?.externalConversationId || selectedConversation?.id || `conv_${Date.now()}`;
     const requestBody = {
       tenantId: config.tenantId,
       channel: "WEB_CHAT",
@@ -324,38 +365,64 @@ export default function App() {
     try {
       const result = await api.ingestMessage(requestBody);
       const resolvedConversationId = result.conversationId ?? result.conversation_id ?? conversationId;
-      const now = new Date().toISOString();
-      const customerMessage: ConversationMessage = {
-        id: `local_customer_${Date.now()}`,
-        conversationId: resolvedConversationId,
-        senderType: "CUSTOMER",
-        maskedMessage: ingestText,
-        hasPii: /\d{4,}/.test(ingestText),
-        piiDetectedCount: /\d{4,}/.test(ingestText) ? 1 : 0,
-        aiGenerated: false,
-        createdAt: now
-      };
-      const aiMessage: ConversationMessage | null = result.reply?.text
-        ? {
-            id: `local_ai_${Date.now()}`,
-            conversationId: resolvedConversationId,
-            senderType: "AI",
-            maskedMessage: result.reply.text,
-            hasPii: false,
-            piiDetectedCount: 0,
-            aiGenerated: true,
-            createdAt: now
-          }
-        : null;
-
-      setMessagesByConversation((current) => ({
-        ...current,
-        [resolvedConversationId]: [...(current[resolvedConversationId] ?? []), customerMessage, ...(aiMessage ? [aiMessage] : [])]
-      }));
       setLabResult(JSON.stringify(result, null, 2));
       await refreshBackend();
+      if (isUuid(resolvedConversationId)) {
+        setSelectedConversationId(resolvedConversationId);
+        await loadMessages(resolvedConversationId);
+      }
     } catch (error) {
-      setLabResult(error instanceof Error ? error.message : "Message ingest failed.");
+      const message = error instanceof Error ? error.message : "Message ingest failed.";
+      setLabResult(
+        message === "Invalid API Key"
+          ? "Invalid API Key. Use dev-widget-key-final for the current local test tenant, or create a new active key in API Keys and paste the raw value here."
+          : message
+      );
+    }
+  }
+
+  async function handleAgentReply() {
+    const trimmed = agentReplyText.trim();
+    if (!selectedConversation || !trimmed) {
+      return;
+    }
+
+    try {
+      if (selectedConversation.status !== "HANDOFF") {
+        const updated = await api.handoff(selectedConversation.id, config.agentId);
+        updateConversation(updated);
+      }
+
+      const saved = await api.sendAgentMessage(selectedConversation.id, config.agentId, trimmed);
+      setMessagesByConversation((current) => ({
+        ...current,
+        [selectedConversation.id]: [...(current[selectedConversation.id] ?? []), saved]
+      }));
+      setAgentReplyText("");
+      await refreshInbox();
+      notify("상담원 답변을 고객 대화에 저장했습니다.");
+    } catch (error) {
+      notify(error instanceof Error ? `상담원 답변 저장 실패: ${error.message}` : "상담원 답변 저장 실패");
+    }
+  }
+
+  async function handleAgentAssistAsk() {
+    if (!selectedConversation || !assistQuestion.trim()) {
+      return;
+    }
+
+    setAssistLoading(true);
+    setAssistResult(null);
+    try {
+      const result = await api.askAgentAssist(selectedConversation.id, assistQuestion);
+      setAssistResult(result);
+    } catch (error) {
+      setAssistResult({
+        answer: error instanceof Error ? `LLM 질의 실패: ${error.message}` : "LLM 질의 실패",
+        handlingType: "ERROR"
+      });
+    } finally {
+      setAssistLoading(false);
     }
   }
 
@@ -543,7 +610,8 @@ export default function App() {
     try {
       const log = await api.logPiiAccess({ tenantId: config.tenantId, userId: config.agentId, messageId, reason });
       setAuditLogs((current) => [log, ...current]);
-      notify("PII access audit log를 저장했습니다.");
+      setRevealedRawMessageIds((current) => new Set([...current, messageId]));
+      notify("PII access audit log를 저장하고 원본을 표시합니다.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Audit log 저장에 실패했습니다.");
     }
@@ -584,6 +652,15 @@ export default function App() {
             ingestText={ingestText}
             setIngestText={setIngestText}
             onIngest={handleIngest}
+            agentReplyText={agentReplyText}
+            setAgentReplyText={setAgentReplyText}
+            onAgentReply={handleAgentReply}
+            assistQuestion={assistQuestion}
+            setAssistQuestion={setAssistQuestion}
+            assistResult={assistResult}
+            assistLoading={assistLoading}
+            onAgentAssistAsk={handleAgentAssistAsk}
+            revealedRawMessageIds={revealedRawMessageIds}
             labResult={labResult}
             onPiiAccessAudit={handlePiiAccessAudit}
           />
@@ -951,6 +1028,15 @@ function ConversationsPage({
   ingestText,
   setIngestText,
   onIngest,
+  agentReplyText,
+  setAgentReplyText,
+  onAgentReply,
+  assistQuestion,
+  setAssistQuestion,
+  assistResult,
+  assistLoading,
+  onAgentAssistAsk,
+  revealedRawMessageIds,
   labResult,
   onPiiAccessAudit
 }: {
@@ -967,6 +1053,15 @@ function ConversationsPage({
   ingestText: string;
   setIngestText: (value: string) => void;
   onIngest: () => void;
+  agentReplyText: string;
+  setAgentReplyText: (value: string) => void;
+  onAgentReply: () => void;
+  assistQuestion: string;
+  setAssistQuestion: (value: string) => void;
+  assistResult: AgentAssistResponse | null;
+  assistLoading: boolean;
+  onAgentAssistAsk: () => void;
+  revealedRawMessageIds: Set<string>;
   labResult: string;
   onPiiAccessAudit: (messageId: string, reason: string) => void;
 }) {
@@ -981,6 +1076,8 @@ function ConversationsPage({
         .includes(filter.query.toLowerCase());
     return matchesStatus && matchesChannel && matchesRisk && matchesQuery;
   });
+  const revealableMessages = selectedMessages.filter((message) => hasRawPii(message));
+  const nextRawMessage = revealableMessages.find((message) => !revealedRawMessageIds.has(message.id)) ?? revealableMessages[0];
 
   return (
     <div className="inbox-grid">
@@ -1008,6 +1105,10 @@ function ConversationsPage({
             <option value="NAVER">NAVER</option>
             <option value="KAKAO">KAKAO</option>
           </select>
+          <span className="live-pill">
+            <Radio size={14} />
+            Live 3s
+          </span>
         </div>
         <div className="conversation-list">
           {filtered.map((conversation) => (
@@ -1050,15 +1151,43 @@ function ConversationsPage({
             </div>
             <div className="message-list">
               {selectedMessages.map((message) => (
-                <MessageBubble key={message.id} message={message} />
+                <MessageBubble key={message.id} message={message} revealRaw={revealedRawMessageIds.has(message.id)} />
               ))}
             </div>
-            <div className="composer">
-              <textarea value={ingestText} onChange={(event) => setIngestText(event.target.value)} />
-              <button className="primary-button" onClick={onIngest}>
+            <div className="agent-reply-panel">
+              <div className="composer-title">
+                <UserRound size={16} />
+                <strong>상담원 답변</strong>
+                <span>{selectedConversation.status === "HANDOFF" ? "AI 대신 고객에게 전송" : "전송 시 상담원 전환 후 고객에게 전송"}</span>
+              </div>
+              <textarea
+                value={agentReplyText}
+                onChange={(event) => setAgentReplyText(event.target.value)}
+                placeholder="고객에게 보낼 상담원 답변"
+              />
+              <button className="primary-button" onClick={onAgentReply} disabled={!agentReplyText.trim()}>
                 <Send size={16} />
-                Backend ingest
+                상담원 답변 보내기
               </button>
+            </div>
+            <div className="customer-test-panel">
+              <div className="composer-title">
+                <MessageSquare size={16} />
+                <strong>고객 메시지 테스트</strong>
+                <span>Widget 고객 입력을 Admin에서 시뮬레이션합니다.</span>
+              </div>
+              <textarea
+                value={ingestText}
+                onChange={(event) => setIngestText(event.target.value)}
+                placeholder="고객이 widget에서 보낼 질문을 입력"
+              />
+              <div className="composer-actions">
+                <span>WEB_CHAT / backend ingest</span>
+                <button className="secondary-button customer-send-button" onClick={onIngest} disabled={!ingestText.trim()}>
+                  <Send size={16} />
+                  고객 메시지로 보내기
+                </button>
+              </div>
             </div>
             {labResult ? <pre className="result-box">{labResult}</pre> : null}
           </>
@@ -1074,10 +1203,39 @@ function ConversationsPage({
             <Field label="Intent" value={selectedConversation.intent ?? "UNKNOWN"} />
             <Field label="Assigned" value={selectedConversation.assignedAgentId ?? "Unassigned"} />
             <Field label="SLA" value={`${selectedConversation.slaMinutes ?? 0} min since last action`} />
+            <div className="conversation-context-box">
+              <div className="context-box-header">
+                <strong>현재 상담 기록</strong>
+                <span>masked only · {selectedMessages.length}건</span>
+              </div>
+              <ConversationContextTimeline messages={selectedMessages} />
+            </div>
             <div className="evidence-list">
               <strong>AI evidence</strong>
               <span>refund_policy_v12 / chunk_003 / score 0.92</span>
               <span>delivery_policy_v7 / chunk_011 / score 0.84</span>
+            </div>
+            <div className="agent-assist-panel">
+              <div className="composer-title">
+                <Bot size={16} />
+                <strong>상담원 전용 LLM</strong>
+                <span>고객에게 전송되지 않는 내부 질의 · masked 상담 기록 포함</span>
+              </div>
+              <textarea
+                value={assistQuestion}
+                onChange={(event) => setAssistQuestion(event.target.value)}
+                placeholder="정책, 보상 기준, 답변 초안 등을 내부적으로 질문"
+              />
+              <button className="secondary-button" onClick={onAgentAssistAsk} disabled={assistLoading || !assistQuestion.trim()}>
+                {assistLoading ? "질의 중..." : "LLM에 내부 질문"}
+              </button>
+              {assistResult ? (
+                <div className="assist-result">
+                  <strong>{assistResult.handlingType ?? "LLM_ANSWER"}</strong>
+                  <p>{assistResult.answer}</p>
+                  {typeof assistResult.confidence === "number" ? <small>confidence {Math.round(assistResult.confidence * 100)}%</small> : null}
+                </div>
+              ) : null}
             </div>
             <div className="secure-box">
               <Lock size={18} />
@@ -1094,11 +1252,20 @@ function ConversationsPage({
             />
             <button
               className="secondary-button"
-              disabled={rawReason.trim().length < 8 || selectedMessages.length === 0}
-              onClick={() => selectedMessages[0] && onPiiAccessAudit(selectedMessages[0].id, rawReason)}
+              disabled={revealableMessages.length === 0}
+              onClick={() => nextRawMessage && onPiiAccessAudit(nextRawMessage.id, rawReason)}
             >
-              Backend audit 저장
+              원본 개인정보 조회
             </button>
+            {revealableMessages.length === 0 ? (
+              <small className="context-hint">현재 상담에 조회 가능한 원본 개인정보 메시지가 없습니다.</small>
+            ) : rawReason.trim().length < 8 ? (
+              <small className="context-hint">버튼 클릭 시 사유가 8자 미만이면 audit 저장 전에 안내합니다.</small>
+            ) : (
+              <small className="context-hint">
+                다음 대상: {senderLabel(nextRawMessage?.senderType ?? "CUSTOMER")} · {nextRawMessage ? formatTime(nextRawMessage.createdAt) : "-"}
+              </small>
+            )}
           </div>
         ) : null}
       </aside>
@@ -1698,16 +1865,40 @@ function KpiCard({ icon: Icon, label, value, trend, tone }: { icon: LucideIcon; 
   );
 }
 
-function MessageBubble({ message }: { message: ConversationMessage }) {
-  const isCustomer = message.senderType === "CUSTOMER";
+function ConversationContextTimeline({ messages }: { messages: ConversationMessage[] }) {
+  const visibleMessages = messages.slice(-12);
+  if (visibleMessages.length === 0) {
+    return <span className="context-empty">현재 선택된 상담에 저장된 메시지가 없습니다.</span>;
+  }
+
   return (
-    <div className={cx("message-bubble", isCustomer ? "customer" : "agent")}>
+    <div className="context-message-list">
+      {visibleMessages.map((message) => (
+        <div key={message.id} className="context-message-item">
+          <div>
+            <strong>{senderLabel(message.senderType)}</strong>
+            <time>{formatTime(message.createdAt)}</time>
+            {message.hasPii ? <span>PII {message.piiDetectedCount}</span> : null}
+          </div>
+          <p>{message.maskedMessage}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MessageBubble({ message, revealRaw }: { message: ConversationMessage; revealRaw: boolean }) {
+  const isCustomer = message.senderType === "CUSTOMER";
+  const showRaw = revealRaw && hasRawPii(message);
+  return (
+    <div className={cx("message-bubble", isCustomer ? "customer" : "agent", showRaw && "raw-visible")}>
       <div className="message-meta">
         <span>{senderLabel(message.senderType)}</span>
         <time>{formatTime(message.createdAt)}</time>
         {message.hasPii ? <span className="pii-chip">PII {message.piiDetectedCount}</span> : null}
+        {showRaw ? <span className="raw-chip">원본 조회됨</span> : null}
       </div>
-      <p>{message.maskedMessage}</p>
+      <p>{showRaw ? message.rawMessageEncrypted : message.maskedMessage}</p>
     </div>
   );
 }
@@ -1760,14 +1951,25 @@ function RiskPill({ value }: { value: RiskLevel }) {
 function loadConfig(): AdminConfig {
   try {
     const stored = localStorage.getItem("aics-admin-config");
-    return stored ? { ...defaultConfig, ...JSON.parse(stored) } : defaultConfig;
+    const parsed = stored ? ({ ...defaultConfig, ...JSON.parse(stored) } as AdminConfig) : defaultConfig;
+    return normalizeStoredConfig(parsed);
   } catch {
     return defaultConfig;
   }
 }
 
+function normalizeStoredConfig(config: AdminConfig): AdminConfig {
+  return {
+    ...config,
+    tenantId: !isUuid(config.tenantId) || config.tenantId === "mall_001" ? defaultConfig.tenantId : config.tenantId,
+    apiKey: !config.apiKey || config.apiKey === "dev-widget-key" ? defaultConfig.apiKey : config.apiKey
+  };
+}
+
 function enrichConversations(conversations: Conversation[]): Conversation[] {
-  return conversations.map(enrichConversation);
+  return conversations
+    .map(enrichConversation)
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 }
 
 function enrichConversation(conversation: Conversation): Conversation {
@@ -1846,6 +2048,14 @@ function senderLabel(sender: ConversationMessage["senderType"]) {
     HUMAN_AGENT: "Agent",
     ADMIN: "Admin"
   }[sender];
+}
+
+function hasRawPii(message: ConversationMessage) {
+  const rawMessage = message.rawMessageEncrypted?.trim();
+  if (!rawMessage) {
+    return false;
+  }
+  return Boolean(message.hasPii || rawMessage !== message.maskedMessage.trim());
 }
 
 function formatTime(value: string) {

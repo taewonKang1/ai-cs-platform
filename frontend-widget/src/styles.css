@@ -83,9 +83,16 @@
   color: #ffffff;
 }
 
+.aics-header-title {
+  min-width: 0;
+}
+
 .aics-header strong,
 .aics-header span {
   display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .aics-header span {
@@ -103,6 +110,30 @@
   border-radius: 10px;
   background: #e7fff3;
   color: #0f7b58;
+}
+
+.aics-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.aics-end-button {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #44524e;
+  border-radius: 9px;
+  background: #26322f;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.aics-end-button:disabled {
+  cursor: wait;
+  opacity: 0.62;
 }
 
 .aics-icon-button {
@@ -163,6 +194,10 @@
   max-width: 100%;
 }
 
+.aics-message--agent {
+  align-self: flex-start;
+}
+
 .aics-message--customer .aics-message-icon {
   background: #eaf0ff;
   color: #2563eb;
@@ -171,6 +206,11 @@
 .aics-message--system .aics-message-icon {
   background: #fff4dd;
   color: #a16207;
+}
+
+.aics-message--agent .aics-message-icon {
+  background: #e8f7ef;
+  color: #16724c;
 }
 
 .aics-message-body {
@@ -190,6 +230,11 @@
   width: 100%;
   border-color: #f2d9a1;
   background: #fff9eb;
+}
+
+.aics-message--agent .aics-message-body {
+  border-color: #bfe5d2;
+  background: #effaf4;
 }
 
 .aics-message-body p {
@@ -254,22 +299,22 @@
 
 .aics-quick-replies {
   display: flex;
-  gap: 7px;
+  gap: 4px;
   overflow-x: auto;
-  padding: 10px 14px;
+  padding: 3px 14px;
   border-top: 1px solid #e3ebe8;
   background: #ffffff;
 }
 
 .aics-quick-replies button {
   flex: 0 0 auto;
-  min-height: 32px;
-  padding: 0 10px;
+  min-height: 21px;
+  padding: 0 9px;
   border: 1px solid #d9e3df;
   border-radius: 999px;
   background: #ffffff;
   color: #17201e;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 800;
   cursor: pointer;
 }
@@ -320,6 +365,36 @@
 .aics-composer button:disabled {
   cursor: not-allowed;
   opacity: 0.48;
+}
+
+.aics-ended-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid #dce6e2;
+  background: #ffffff;
+}
+
+.aics-ended-panel span {
+  min-width: 0;
+  color: #50615c;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.aics-ended-panel button {
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: #0f7b58;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
 }
 
 .store-demo {

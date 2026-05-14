@@ -23,6 +23,23 @@ public class ConversationService {
     }
 
     public Conversation createConversation(UUID tenantId, String channel, String externalConversationId, String customerRef) {
+        if (externalConversationId != null && !externalConversationId.isBlank()) {
+            Optional<Conversation> existing = conversationRepository
+                    .findFirstByTenantIdAndChannelAndExternalConversationIdOrderByUpdatedAtDesc(tenantId, channel, externalConversationId);
+            if (existing.isPresent()) {
+                Conversation conversation = existing.get();
+                if ((conversation.getCustomerRef() == null || conversation.getCustomerRef().isBlank()) && customerRef != null) {
+                    conversation.setCustomerRef(customerRef);
+                }
+                if (conversation.getStatus() == Conversation.ConversationStatus.CLOSED) {
+                    conversation.setStatus(Conversation.ConversationStatus.OPEN);
+                    conversation.setAssignedAgentId(null);
+                }
+                conversation.setUpdatedAt(LocalDateTime.now());
+                return conversationRepository.save(conversation);
+            }
+        }
+
         Conversation conversation = new Conversation();
         conversation.setTenantId(tenantId);
         conversation.setChannel(channel);
@@ -39,7 +56,7 @@ public class ConversationService {
     }
 
     public List<Conversation> getConversations(UUID tenantId) {
-        return conversationRepository.findByTenantId(tenantId);
+        return conversationRepository.findByTenantIdOrderByUpdatedAtDesc(tenantId);
     }
 
     public ConversationMessage saveMessage(UUID conversationId, ConversationMessage.SenderType senderType,
@@ -53,7 +70,30 @@ public class ConversationService {
         message.setPiiDetectedCount(piiCount);
         message.setAiGenerated(aiGenerated);
         message.setCreatedAt(LocalDateTime.now());
-        return messageRepository.save(message);
+        ConversationMessage saved = messageRepository.save(message);
+        conversationRepository.findById(conversationId).ifPresent(conversation -> {
+            conversation.setUpdatedAt(LocalDateTime.now());
+            conversationRepository.save(conversation);
+        });
+        return saved;
+    }
+
+    public ConversationMessage saveAgentMessage(UUID conversationId, String message, String agentId) {
+        Conversation conversation = conversationRepository.findById(conversationId).orElseThrow();
+        conversation.setStatus(Conversation.ConversationStatus.HANDOFF);
+        conversation.setAssignedAgentId(agentId);
+        conversation.setUpdatedAt(LocalDateTime.now());
+        conversationRepository.save(conversation);
+
+        return saveMessage(
+                conversationId,
+                ConversationMessage.SenderType.HUMAN_AGENT,
+                message,
+                message,
+                false,
+                0,
+                false
+        );
     }
 
     public List<ConversationMessage> getMessages(UUID conversationId) {

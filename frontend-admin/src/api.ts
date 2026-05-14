@@ -1,5 +1,6 @@
 import type {
   ApiResponse,
+  AgentAssistResponse,
   Conversation,
   ConversationMessage,
   CreditBalance,
@@ -93,6 +94,20 @@ export class BackendApi {
   closeConversation(conversationId: string) {
     return this.request<Conversation>(`/api/v1/conversations/${conversationId}/close`, {
       method: "POST"
+    });
+  }
+
+  sendAgentMessage(conversationId: string, agentId: string, message: string) {
+    return this.request<ConversationMessage>(`/api/v1/conversations/${conversationId}/messages/agent`, {
+      method: "POST",
+      body: JSON.stringify({ agentId, message })
+    });
+  }
+
+  askAgentAssist(conversationId: string, question: string) {
+    return this.request<AgentAssistResponse>(`/api/v1/conversations/${conversationId}/agent-assist/ask`, {
+      method: "POST",
+      body: JSON.stringify({ question })
     });
   }
 

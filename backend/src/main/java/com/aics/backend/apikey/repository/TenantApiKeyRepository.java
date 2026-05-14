@@ -9,5 +9,6 @@ import java.util.UUID;
 
 public interface TenantApiKeyRepository extends JpaRepository<TenantApiKey, UUID> {
     List<TenantApiKey> findByTenantId(UUID tenantId);
-    Optional<TenantApiKey> findByApiKeyHash(String apiKeyHash);
+    List<TenantApiKey> findByApiKeyHashOrderByCreatedAtDesc(String apiKeyHash);
+    List<TenantApiKey> findByTenantIdAndApiKeyHashOrderByCreatedAtDesc(UUID tenantId, String apiKeyHash);
 }
