@@ -7,9 +7,16 @@
   --bg: #f5f7f8;
   --surface: #ffffff;
   --surface-2: #f0f4f3;
+  --surface-3: #fbfcfc;
+  --input-bg: #ffffff;
   --line: #dbe4e1;
   --text: #16201f;
   --muted: #61706c;
+  --sidebar-bg: #16201f;
+  --sidebar-hover: #263431;
+  --sidebar-text: #dce6e3;
+  --code-bg: #111a18;
+  --code-text: #dcfff0;
   --green: #0f7b58;
   --green-soft: #e4f4ed;
   --blue: #2563eb;
@@ -21,6 +28,36 @@
   --purple: #6f4cc3;
   --purple-soft: #f0eafd;
   --shadow: 0 18px 50px rgba(32, 47, 43, 0.08);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  background: #111615;
+  color: #e8efec;
+  --bg: #111615;
+  --surface: #19211f;
+  --surface-2: #202b28;
+  --surface-3: #151c1a;
+  --input-bg: #121917;
+  --line: #33413d;
+  --text: #e8efec;
+  --muted: #a8b7b2;
+  --sidebar-bg: #0d1211;
+  --sidebar-hover: #1e2a27;
+  --sidebar-text: #d7e3df;
+  --code-bg: #0b100f;
+  --code-text: #bff7dc;
+  --green: #32c58a;
+  --green-soft: #123629;
+  --blue: #78a7ff;
+  --blue-soft: #172a4b;
+  --amber: #f2bd62;
+  --amber-soft: #3a2a10;
+  --red: #ff8a8a;
+  --red-soft: #3f1e1e;
+  --purple: #b69cff;
+  --purple-soft: #2b2147;
+  --shadow: 0 18px 50px rgba(0, 0, 0, 0.34);
 }
 
 * {
@@ -1296,6 +1333,111 @@ button:disabled {
   color: #0d5e42;
   box-shadow: var(--shadow);
   font-weight: 800;
+}
+
+.theme-toggle {
+  flex: 0 0 auto;
+}
+
+:root[data-theme="dark"] .sidebar {
+  background: var(--sidebar-bg);
+}
+
+:root[data-theme="dark"] .nav-item {
+  color: var(--sidebar-text);
+}
+
+:root[data-theme="dark"] .nav-item:hover,
+:root[data-theme="dark"] .nav-item.active {
+  background: var(--sidebar-hover);
+}
+
+:root[data-theme="dark"] .brand-mark {
+  background: #153b2e;
+  color: #8cf0bd;
+}
+
+:root[data-theme="dark"] .icon-button,
+:root[data-theme="dark"] .secondary-button,
+:root[data-theme="dark"] .tiny-button,
+:root[data-theme="dark"] .config-field input,
+:root[data-theme="dark"] .search-box input,
+:root[data-theme="dark"] .inline-form input,
+:root[data-theme="dark"] .form-grid input,
+:root[data-theme="dark"] .form-grid select,
+:root[data-theme="dark"] .form-grid textarea,
+:root[data-theme="dark"] .filter-row select,
+:root[data-theme="dark"] .composer textarea,
+:root[data-theme="dark"] .reason-input,
+:root[data-theme="dark"] .lab-textarea {
+  background: var(--input-bg);
+  color: var(--text);
+}
+
+:root[data-theme="dark"] .api-banner,
+:root[data-theme="dark"] .queue-item,
+:root[data-theme="dark"] .compact-item,
+:root[data-theme="dark"] .conversation-row,
+:root[data-theme="dark"] .message-bubble,
+:root[data-theme="dark"] .field,
+:root[data-theme="dark"] .tenant-id-panel,
+:root[data-theme="dark"] .tenant-id-row,
+:root[data-theme="dark"] .evidence-list,
+:root[data-theme="dark"] .agent-assist-panel,
+:root[data-theme="dark"] .conversation-context-box,
+:root[data-theme="dark"] .secure-box,
+:root[data-theme="dark"] .context-message-item,
+:root[data-theme="dark"] .assist-result,
+:root[data-theme="dark"] .feature-tile,
+:root[data-theme="dark"] .table-row,
+:root[data-theme="dark"] .endpoint-item,
+:root[data-theme="dark"] .search-box {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+:root[data-theme="dark"] .table-row.header,
+:root[data-theme="dark"] .feature-tile.required,
+:root[data-theme="dark"] .message-bubble.customer,
+:root[data-theme="dark"] .tenant-id-row:hover,
+:root[data-theme="dark"] .tenant-id-row.selected,
+:root[data-theme="dark"] .conversation-row:hover,
+:root[data-theme="dark"] .conversation-row.selected {
+  background: var(--surface-2);
+}
+
+:root[data-theme="dark"] .message-bubble.agent,
+:root[data-theme="dark"] .feature-tile.enabled,
+:root[data-theme="dark"] .agent-reply-panel,
+:root[data-theme="dark"] .live-pill,
+:root[data-theme="dark"] .toast {
+  background: var(--green-soft);
+  border-color: #23674c;
+}
+
+:root[data-theme="dark"] .customer-test-panel {
+  background: var(--blue-soft);
+  border-color: #355887;
+}
+
+:root[data-theme="dark"] .message-bubble.raw-visible {
+  background: var(--amber-soft);
+  border-color: #8f6a27;
+}
+
+:root[data-theme="dark"] .code-box,
+:root[data-theme="dark"] .result-box {
+  background: var(--code-bg);
+  color: var(--code-text);
+}
+
+:root[data-theme="dark"] .bar-track,
+:root[data-theme="dark"] .credit-meter {
+  background: #2a3532;
+}
+
+:root[data-theme="dark"] .toggle-track {
+  background: #596864;
 }
 
 @media (max-width: 1180px) {

@@ -14,12 +14,14 @@ import {
   LayoutDashboard,
   Lock,
   MessageSquare,
+  Moon,
   PlugZap,
   Radio,
   RefreshCcw,
   Search,
   Send,
   ShieldCheck,
+  Sun,
   Upload,
   UserRound,
   type LucideIcon
@@ -75,6 +77,8 @@ type ApiState = {
   lastSync: string;
 };
 
+type ThemeMode = "light" | "dark";
+
 const navItems: Array<{ id: Page; label: string; icon: LucideIcon }> = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "tenant", label: "Tenant Setup", icon: ShieldCheck },
@@ -116,6 +120,7 @@ const channels = [
 export default function App() {
   const [page, setPage] = useState<Page>("dashboard");
   const [config, setConfig] = useState<AdminConfig>(() => loadConfig());
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => getInitialThemeMode("aics-admin-theme"));
   const api = useMemo(() => new BackendApi(config.baseUrl.replace(/\/$/, "")), [config.baseUrl]);
 
   const [apiState, setApiState] = useState<ApiState>({
@@ -359,6 +364,11 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem("aics-admin-config", JSON.stringify(config));
   }, [config]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = themeMode;
+    localStorage.setItem("aics-admin-theme", themeMode);
+  }, [themeMode]);
 
   useEffect(() => {
     void refreshBackend();
@@ -919,6 +929,7 @@ export default function App() {
             <button className="icon-button" onClick={() => void refreshBackend()} disabled={apiState.loading} title="Refresh backend data">
               <RefreshCcw size={18} />
             </button>
+            <ThemeToggleButton themeMode={themeMode} onToggle={() => setThemeMode((mode) => (mode === "dark" ? "light" : "dark"))} />
           </div>
         </header>
 
@@ -2215,6 +2226,16 @@ function RiskPill({ value }: { value: RiskLevel }) {
   return <span className={cx("risk-pill", value.toLowerCase())}>{value}</span>;
 }
 
+function ThemeToggleButton({ themeMode, onToggle }: { themeMode: ThemeMode; onToggle: () => void }) {
+  const Icon = themeMode === "dark" ? Sun : Moon;
+  const label = themeMode === "dark" ? "Light theme" : "Dark theme";
+  return (
+    <button className="icon-button theme-toggle" onClick={onToggle} aria-label={label} title={label}>
+      <Icon size={18} />
+    </button>
+  );
+}
+
 function loadConfig(): AdminConfig {
   try {
     const stored = localStorage.getItem("aics-admin-config");
@@ -2231,6 +2252,14 @@ function normalizeStoredConfig(config: AdminConfig): AdminConfig {
     tenantId: !isUuid(config.tenantId) || config.tenantId === "mall_001" ? defaultConfig.tenantId : config.tenantId,
     apiKey: !config.apiKey || config.apiKey === "dev-widget-key" ? defaultConfig.apiKey : config.apiKey
   };
+}
+
+function getInitialThemeMode(storageKey: string): ThemeMode {
+  const stored = localStorage.getItem(storageKey);
+  if (stored === "light" || stored === "dark") {
+    return stored;
+  }
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 function enrichConversations(conversations: Conversation[]): Conversation[] {

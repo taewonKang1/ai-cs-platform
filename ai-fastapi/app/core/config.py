@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
     # LLM Provider
-    llm_provider: str = "gemini"
+    llm_provider: str = "groq"
 
     # OpenAI
     openai_api_key: str | None = None
@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     # Gemini
     google_api_key: str | None = None
     gemini_model: str | None = "gemini-2.5-flash"
+
+    # Groq
+    groq_api_key: str | None = None
+    groq_model: str | None = "openai/gpt-oss-120b"
+    groq_base_url: str = "https://api.groq.com/openai/v1"
 
     # Claude
     anthropic_api_key: str | None = None

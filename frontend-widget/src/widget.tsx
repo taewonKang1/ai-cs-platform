@@ -1,4 +1,4 @@
-import { Bot, LogOut, MessageCircle, RefreshCcw, Send, ShieldCheck, UserRound, X } from "lucide-react";
+import { Bot, LogOut, MessageCircle, Moon, RefreshCcw, Send, ShieldCheck, Sun, UserRound, X } from "lucide-react";
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import {
   closeConversation,
@@ -24,10 +24,12 @@ type LoginFormState = {
   widgetKey: string;
   customerId: string;
 };
+type ThemeMode = "light" | "dark";
 
 export function Widget({ config }: { config: WidgetConfig }) {
   const initialSession = loadWidgetSession(config);
   const [open, setOpen] = useState(false);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => getInitialThemeMode());
   const [activeConfig, setActiveConfig] = useState<WidgetConfig | null>(initialSession);
   const [loginForm, setLoginForm] = useState<LoginFormState>(() => ({
     tenantId: initialSession?.tenantId ?? config.tenantId,
@@ -52,6 +54,12 @@ export function Widget({ config }: { config: WidgetConfig }) {
   const activeTenantId = activeConfig?.tenantId;
   const isConversationClosed = Boolean(activeTenantId && backendConversationId && closedConversation?.id === backendConversationId);
   const canSendMessages = Boolean(activeConfig && tenantStatus === "ACTIVE" && !offline);
+
+  useEffect(() => {
+    localStorage.setItem("aics-widget-theme", themeMode);
+    document.documentElement.dataset.aicsTheme = themeMode;
+    document.body.dataset.aicsTheme = themeMode;
+  }, [themeMode]);
 
   useEffect(() => {
     if (!activeTenantId) return;
@@ -338,7 +346,7 @@ export function Widget({ config }: { config: WidgetConfig }) {
   const connection = getConnectionDisplay(activeConfig ? tenantStatus : null, offline);
 
   return (
-    <div className={`aics-widget aics-widget--${config.position}`}>
+    <div className={`aics-widget aics-widget--${config.position} aics-widget--${themeMode}`}>
       {open ? (
         <section className="aics-window" aria-label="AI customer support chat">
           <header className="aics-header">
@@ -367,6 +375,7 @@ export function Widget({ config }: { config: WidgetConfig }) {
                   <LogOut size={17} />
                 </button>
               ) : null}
+              <ThemeToggleButton themeMode={themeMode} onToggle={() => setThemeMode((mode) => (mode === "dark" ? "light" : "dark"))} />
               <button className="aics-icon-button" onClick={() => setOpen(false)} aria-label="채팅 닫기">
                 <X size={18} />
               </button>
@@ -501,6 +510,24 @@ function clearWidgetSession() {
 
 function widgetSessionStorageKey() {
   return "aics-widget-auth-session";
+}
+
+function ThemeToggleButton({ themeMode, onToggle }: { themeMode: ThemeMode; onToggle: () => void }) {
+  const Icon = themeMode === "dark" ? Sun : Moon;
+  const label = themeMode === "dark" ? "Light theme" : "Dark theme";
+  return (
+    <button className="aics-icon-button" onClick={onToggle} aria-label={label} title={label}>
+      <Icon size={17} />
+    </button>
+  );
+}
+
+function getInitialThemeMode(): ThemeMode {
+  const stored = localStorage.getItem("aics-widget-theme");
+  if (stored === "light" || stored === "dark") {
+    return stored;
+  }
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 function getConnectionDisplay(status: WidgetTenantStatus | null, offline: boolean): { label: string; tone: "connected" | "pending" | "disconnected" } {
