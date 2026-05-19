@@ -25,7 +25,12 @@ import java.util.UUID;
 @RequestMapping("/api/v1/messages")
 public class MessageIngestController {
 
-    private static final String PII_SAFE_HANDOFF_REPLY = "개인정보 보호 확인이 필요해 상담원에게 연결하겠습니다.";
+    private static final String CREDIT_EXHAUSTED_HANDOFF_REPLY = "크레딧이 모두 소진되어 상담원에게 연결했습니다.";
+
+    private static final String PII_SAFE_HANDOFF_REPLY = "개인정보 보호 확인이 필요해 상담원에게 연결했습니다.";
+
+    private static final String HUMAN_AGENT_PENDING_REPLY = "상담원이 요청을 확인 중입니다.";
+    private static final String PII_UNAVAILABLE_CUSTOMER_PLACEHOLDER = "개인정보 마스킹을 일시적으로 사용할 수 없어 원문 메시지는 숨기고 상담원에게 연결했습니다.";
 
     private final ApiKeyService apiKeyService;
     private final RateLimitService rateLimitService;
@@ -93,9 +98,10 @@ public class MessageIngestController {
         }
 
         // Create or get conversation
-        Conversation conversation = conversationService.createConversation(
+        var conversationCreation = conversationService.createConversationWithResult(
                 tenantId, request.channel(), request.conversationId(), request.customerId()
         );
+        Conversation conversation = conversationCreation.conversation();
 
         // PII Masking
         PiiMaskingResponse piiResponse;
@@ -108,11 +114,21 @@ public class MessageIngestController {
                     request.options()
             );
         } catch (RuntimeException e) {
-            conversationService.handoff(conversation.getId(), "system");
+            ConversationMessage message = conversationService.saveMessage(
+                    conversation.getId(),
+                    ConversationMessage.SenderType.CUSTOMER,
+                    null,
+                    PII_UNAVAILABLE_CUSTOMER_PLACEHOLDER,
+                    true,
+                    0,
+                    false
+            );
+            handoffIfNeeded(conversation);
+            saveSystemNotice(conversation.getId(), PII_SAFE_HANDOFF_REPLY);
             billingService.chargeMessageUsage(
                     tenantId,
                     conversation.getId(),
-                    null,
+                    message.getId(),
                     "MESSAGE_INGEST_SAFE_HANDOFF",
                     request.message().text(),
                     PII_SAFE_HANDOFF_REPLY,
@@ -140,7 +156,8 @@ public class MessageIngestController {
         );
 
         if (piiResponse.failedClosed()) {
-            conversationService.handoff(conversation.getId(), "system");
+            handoffIfNeeded(conversation);
+            saveSystemNotice(conversation.getId(), PII_SAFE_HANDOFF_REPLY);
             billingService.chargeMessageUsage(
                     tenantId,
                     conversation.getId(),
@@ -160,14 +177,27 @@ public class MessageIngestController {
             ));
         }
 
+        if (conversationCreation.newlyOpened() && billingService.isCreditExhausted(tenantId)) {
+            handoffIfNeeded(conversation);
+            saveSystemNotice(conversation.getId(), CREDIT_EXHAUSTED_HANDOFF_REPLY);
+            return ApiResponse.success(new MessageIngestResponse(
+                    true,
+                    traceId,
+                    conversation.getId().toString(),
+                    "HANDOFF",
+                    new Reply("CREDIT_EXHAUSTED_HANDOFF", CREDIT_EXHAUSTED_HANDOFF_REPLY)
+            ));
+        }
+
         if (conversation.getStatus() == Conversation.ConversationStatus.HANDOFF) {
+            saveSystemNotice(conversation.getId(), HUMAN_AGENT_PENDING_REPLY);
             billingService.chargeMessageUsage(
                     tenantId,
                     conversation.getId(),
                     message.getId(),
                     "MESSAGE_INGEST_HUMAN_PENDING",
                     request.message().text(),
-                    "상담원이 대화를 확인 중입니다.",
+                    HUMAN_AGENT_PENDING_REPLY,
                     piiResponse.entities().size(),
                     false
             );
@@ -176,7 +206,7 @@ public class MessageIngestController {
                     traceId,
                     conversation.getId().toString(),
                     "HANDOFF",
-                    new Reply("HUMAN_AGENT_PENDING", "상담원이 대화를 확인 중입니다.")
+                    new Reply("HUMAN_AGENT_PENDING", HUMAN_AGENT_PENDING_REPLY)
             ));
         }
 
@@ -189,7 +219,7 @@ public class MessageIngestController {
         );
 
         if (agentResponse.handoffRequired()) {
-            conversationService.handoff(conversation.getId(), "system");
+            handoffIfNeeded(conversation);
         }
 
         PiiMaskingResponse aiReplyPiiResponse;
@@ -202,7 +232,8 @@ public class MessageIngestController {
                     request.options()
             );
         } catch (RuntimeException e) {
-            conversationService.handoff(conversation.getId(), "system");
+            handoffIfNeeded(conversation);
+            saveSystemNotice(conversation.getId(), PII_SAFE_HANDOFF_REPLY);
             billingService.chargeMessageUsage(
                     tenantId,
                     conversation.getId(),
@@ -223,7 +254,8 @@ public class MessageIngestController {
         }
 
         if (aiReplyPiiResponse.failedClosed() || aiReplyPiiResponse.maskedText() == null || aiReplyPiiResponse.maskedText().isBlank()) {
-            conversationService.handoff(conversation.getId(), "system");
+            handoffIfNeeded(conversation);
+            saveSystemNotice(conversation.getId(), PII_SAFE_HANDOFF_REPLY);
             billingService.chargeMessageUsage(
                     tenantId,
                     conversation.getId(),
@@ -275,6 +307,25 @@ public class MessageIngestController {
         );
 
         return ApiResponse.success(response);
+    }
+
+    private void handoffIfNeeded(Conversation conversation) {
+        if (conversation.getStatus() != Conversation.ConversationStatus.HANDOFF) {
+            conversationService.handoff(conversation.getId(), "system");
+            conversation.setStatus(Conversation.ConversationStatus.HANDOFF);
+        }
+    }
+
+    private ConversationMessage saveSystemNotice(UUID conversationId, String text) {
+        return conversationService.saveMessage(
+                conversationId,
+                ConversationMessage.SenderType.ADMIN,
+                text,
+                text,
+                false,
+                0,
+                false
+        );
     }
 
     public record MessageIngestRequest(

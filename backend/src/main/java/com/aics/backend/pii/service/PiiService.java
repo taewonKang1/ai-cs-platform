@@ -25,7 +25,8 @@ public class PiiService {
     );
     private static final Pattern NAME_MASK_PATTERN = Pattern.compile("\\[NAME_(\\d+)]");
     private static final List<String> KOREAN_NAME_BLOCKLIST = List.of(
-            "고객", "주문", "배송", "환불", "교환", "상품", "문의", "상담", "사장", "이름", "성함", "명의", "주문자", "수령인", "예금주"
+            "고객", "주문", "배송", "환불", "교환", "상품", "문의", "상담", "사장", "이름", "성함", "명의", "주문자", "수령인", "예금주",
+            "으로", "로"
     );
 
     private final PiiMaskingClient piiMaskingClient;

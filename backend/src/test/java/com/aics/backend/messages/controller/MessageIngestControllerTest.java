@@ -1,6 +1,7 @@
 package com.aics.backend.messages.controller;
 
 import com.aics.backend.agent.service.AgentExecutionService;
+import com.aics.backend.agent.dto.AgentExecuteResponse;
 import com.aics.backend.apikey.entity.TenantApiKey;
 import com.aics.backend.apikey.service.ApiKeyService;
 import com.aics.backend.conversation.entity.Conversation;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -74,8 +76,8 @@ class MessageIngestControllerTest {
         allowRateLimit();
         allowTenant();
         when(apiKeyService.validateApiKey(TENANT_ID, "api-key")).thenReturn(Optional.of(apiKey));
-        when(conversationService.createConversation(TENANT_ID, "WEB", "external-1", "customer-1"))
-                .thenReturn(conversation);
+        when(conversationService.createConversationWithResult(TENANT_ID, "WEB", "external-1", "customer-1"))
+                .thenReturn(new ConversationService.ConversationCreation(conversation, false));
         when(piiService.maskText(anyString(), eq(TENANT_ID), eq(text), isNull(), isNull()))
                 .thenReturn(failedClosedResponse);
         when(conversationService.saveMessage(
@@ -106,10 +108,21 @@ class MessageIngestControllerTest {
         allowRateLimit();
         allowTenant();
         when(apiKeyService.validateApiKey(TENANT_ID, "api-key")).thenReturn(Optional.of(apiKey));
-        when(conversationService.createConversation(TENANT_ID, "WEB", "external-1", "customer-1"))
-                .thenReturn(conversation);
+        when(conversationService.createConversationWithResult(TENANT_ID, "WEB", "external-1", "customer-1"))
+                .thenReturn(new ConversationService.ConversationCreation(conversation, false));
         when(piiService.maskText(anyString(), eq(TENANT_ID), eq(text), isNull(), isNull()))
                 .thenThrow(new RuntimeException("PII service unavailable"));
+        ConversationMessage savedCustomerMessage = new ConversationMessage();
+        savedCustomerMessage.setId(UUID.fromString("33333333-3333-3333-3333-333333333333"));
+        when(conversationService.saveMessage(
+                eq(CONVERSATION_ID),
+                eq(ConversationMessage.SenderType.CUSTOMER),
+                isNull(),
+                anyString(),
+                eq(true),
+                eq(0),
+                eq(false)
+        )).thenReturn(savedCustomerMessage);
 
         ApiResponse<MessageIngestController.MessageIngestResponse> response = controller.ingest(request(text));
 
@@ -117,10 +130,10 @@ class MessageIngestControllerTest {
         assertThat(response.data().status()).isEqualTo("HANDOFF");
         assertThat(response.data().reply().type()).isEqualTo("SAFE_HANDOFF");
         verify(conversationService).handoff(CONVERSATION_ID, "system");
-        verify(conversationService, never()).saveMessage(
+        verify(conversationService).saveMessage(
                 eq(CONVERSATION_ID),
                 eq(ConversationMessage.SenderType.CUSTOMER),
-                eq(text),
+                isNull(),
                 anyString(),
                 eq(true),
                 eq(0),
@@ -142,6 +155,142 @@ class MessageIngestControllerTest {
 
         verify(apiKeyService, never()).validateApiKey(TENANT_ID, "api-key");
         verifyNoInteractions(piiService, conversationService, agentExecutionService);
+    }
+
+    @Test
+    void handsOffNewConversationWhenCreditIsExhausted() {
+        String text = "환불 가능한가요?";
+        TenantApiKey apiKey = activeApiKey(TENANT_ID);
+        Conversation conversation = conversation(CONVERSATION_ID);
+        PiiMaskingResponse piiResponse = cleanPiiResponse(text);
+
+        allowRateLimit();
+        allowTenant();
+        when(apiKeyService.validateApiKey(TENANT_ID, "api-key")).thenReturn(Optional.of(apiKey));
+        when(conversationService.createConversationWithResult(TENANT_ID, "WEB", "external-1", "customer-1"))
+                .thenReturn(new ConversationService.ConversationCreation(conversation, true));
+        when(piiService.maskText(anyString(), eq(TENANT_ID), eq(text), isNull(), isNull()))
+                .thenReturn(piiResponse);
+        when(conversationService.saveMessage(
+                eq(CONVERSATION_ID),
+                eq(ConversationMessage.SenderType.CUSTOMER),
+                eq(text),
+                eq(text),
+                eq(false),
+                eq(0),
+                eq(false)
+        )).thenReturn(new ConversationMessage());
+        when(billingService.isCreditExhausted(TENANT_ID)).thenReturn(true);
+
+        ApiResponse<MessageIngestController.MessageIngestResponse> response = controller.ingest(request(text));
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().status()).isEqualTo("HANDOFF");
+        assertThat(response.data().reply().type()).isEqualTo("CREDIT_EXHAUSTED_HANDOFF");
+        verify(conversationService).handoff(CONVERSATION_ID, "system");
+        verify(agentExecutionService, never()).executeSafely(anyString(), eq(TENANT_ID), eq(CONVERSATION_ID), anyString());
+    }
+
+    @Test
+    void allowsExistingConversationToFinishWhenCreditIsExhausted() {
+        String text = "환불 가능한가요?";
+        String aiReply = "환불 정책을 확인해드릴게요.";
+        TenantApiKey apiKey = activeApiKey(TENANT_ID);
+        Conversation conversation = conversation(CONVERSATION_ID);
+        conversation.setStatus(Conversation.ConversationStatus.OPEN);
+
+        allowRateLimit();
+        allowTenant();
+        when(apiKeyService.validateApiKey(TENANT_ID, "api-key")).thenReturn(Optional.of(apiKey));
+        when(conversationService.createConversationWithResult(TENANT_ID, "WEB", "external-1", "customer-1"))
+                .thenReturn(new ConversationService.ConversationCreation(conversation, false));
+        when(piiService.maskText(anyString(), eq(TENANT_ID), eq(text), isNull(), isNull()))
+                .thenReturn(cleanPiiResponse(text));
+        when(conversationService.saveMessage(
+                eq(CONVERSATION_ID),
+                eq(ConversationMessage.SenderType.CUSTOMER),
+                eq(text),
+                eq(text),
+                eq(false),
+                eq(0),
+                eq(false)
+        )).thenReturn(new ConversationMessage());
+        when(billingService.isCreditExhausted(TENANT_ID)).thenReturn(true);
+        when(agentExecutionService.executeSafely(anyString(), eq(TENANT_ID), eq(CONVERSATION_ID), eq(text)))
+                .thenReturn(new AgentExecuteResponse(
+                        "trace",
+                        "REFUND_POLICY",
+                        "LOW",
+                        "MEDIUM",
+                        true,
+                        false,
+                        aiReply,
+                        List.of(),
+                        List.of(),
+                        Map.of()
+                ));
+        when(piiService.maskText(anyString(), eq(TENANT_ID), eq(aiReply), isNull(), isNull()))
+                .thenReturn(cleanPiiResponse(aiReply));
+        when(conversationService.saveMessage(
+                eq(CONVERSATION_ID),
+                eq(ConversationMessage.SenderType.AI),
+                eq(aiReply),
+                eq(aiReply),
+                eq(false),
+                eq(0),
+                eq(true)
+        )).thenReturn(new ConversationMessage());
+
+        ApiResponse<MessageIngestController.MessageIngestResponse> response = controller.ingest(request(text));
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().status()).isEqualTo("PROCESSING");
+        assertThat(response.data().reply().text()).isEqualTo(aiReply);
+        verify(agentExecutionService).executeSafely(anyString(), eq(TENANT_ID), eq(CONVERSATION_ID), eq(text));
+        verify(conversationService, never()).handoff(CONVERSATION_ID, "system");
+    }
+
+    @Test
+    void recordsPendingNoticeWithoutRepeatingHandoffWhenConversationIsAlreadyHandoff() {
+        String text = "추가 문의입니다.";
+        TenantApiKey apiKey = activeApiKey(TENANT_ID);
+        Conversation conversation = conversation(CONVERSATION_ID);
+        conversation.setStatus(Conversation.ConversationStatus.HANDOFF);
+
+        allowRateLimit();
+        allowTenant();
+        when(apiKeyService.validateApiKey(TENANT_ID, "api-key")).thenReturn(Optional.of(apiKey));
+        when(conversationService.createConversationWithResult(TENANT_ID, "WEB", "external-1", "customer-1"))
+                .thenReturn(new ConversationService.ConversationCreation(conversation, false));
+        when(piiService.maskText(anyString(), eq(TENANT_ID), eq(text), isNull(), isNull()))
+                .thenReturn(cleanPiiResponse(text));
+        when(conversationService.saveMessage(
+                eq(CONVERSATION_ID),
+                eq(ConversationMessage.SenderType.CUSTOMER),
+                eq(text),
+                eq(text),
+                eq(false),
+                eq(0),
+                eq(false)
+        )).thenReturn(new ConversationMessage());
+
+        ApiResponse<MessageIngestController.MessageIngestResponse> response = controller.ingest(request(text));
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().status()).isEqualTo("HANDOFF");
+        assertThat(response.data().reply().type()).isEqualTo("HUMAN_AGENT_PENDING");
+        assertThat(response.data().reply().text()).contains("상담원");
+        verify(conversationService, never()).handoff(CONVERSATION_ID, "system");
+        verify(conversationService).saveMessage(
+                eq(CONVERSATION_ID),
+                eq(ConversationMessage.SenderType.ADMIN),
+                anyString(),
+                anyString(),
+                eq(false),
+                eq(0),
+                eq(false)
+        );
+        verifyNoInteractions(agentExecutionService);
     }
 
     private MessageIngestController.MessageIngestRequest request(String text) {
@@ -168,6 +317,18 @@ class MessageIngestControllerTest {
         tenant.setId(TENANT_ID);
         tenant.setStatus(Tenant.TenantStatus.ACTIVE);
         when(tenantService.getTenant(TENANT_ID)).thenReturn(Optional.of(tenant));
+    }
+
+    private PiiMaskingResponse cleanPiiResponse(String text) {
+        return new PiiMaskingResponse(
+                "trace_1",
+                text,
+                false,
+                "low",
+                List.of(),
+                false,
+                List.of()
+        );
     }
 
     private TenantApiKey activeApiKey(UUID tenantId) {

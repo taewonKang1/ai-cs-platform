@@ -129,7 +129,24 @@ uv sync
 OPENAI_API_KEY=your-key-here
 ```
 
-### 4.2 실행
+### 4.2 Qdrant Vector DB
+
+로컬 Qdrant 실행:
+
+```bash
+docker compose -f docker-compose.qdrant.yml up -d
+```
+
+Agent Runtime에서 Qdrant 사용:
+
+```bash
+VECTOR_DB_TYPE=qdrant
+QDRANT_URL=http://localhost:6333
+QDRANT_COLLECTION=aics_knowledge_chunks
+EMBEDDING_DIMENSION=1536
+```
+
+### 4.3 실행
 
 ```bash
 # 개발 모드
@@ -171,6 +188,59 @@ Content-Type: application/json
     "rag_answer": true,
     "order_read_tool": true
   }
+}
+```
+
+### 5.3 Knowledge 문서 인덱싱
+
+승인된 FAQ/정책 문서를 configured vector store(FAISS/Qdrant)에 chunk 단위로 인덱싱한다.
+
+```http
+POST /api/v1/knowledge/documents/index
+Content-Type: application/json
+
+{
+  "traceId": "trc_index_001",
+  "tenantId": "mall_001",
+  "documents": [
+    {
+      "docId": "refund_policy_v12",
+      "title": "Refund Policy",
+      "docType": "REFUND_POLICY",
+      "policyVersion": "v12",
+      "visibility": "customer_public",
+      "approved": true,
+      "approvedBy": "admin_01",
+      "updatedAt": "2026-05-20",
+      "content": "Refunds are available within 7 days after product receipt."
+    }
+  ],
+  "chunking": {
+    "maxChars": 1200,
+    "overlapChars": 160
+  },
+  "replaceExisting": true
+}
+```
+
+응답:
+
+```json
+{
+  "traceId": "trc_index_001",
+  "tenantId": "mall_001",
+  "indexedDocuments": 1,
+  "indexedChunks": 1,
+  "skippedDocuments": 0,
+  "results": [
+    {
+      "docId": "refund_policy_v12",
+      "indexedChunks": 1,
+      "skipped": false,
+      "reason": null
+    }
+  ],
+  "status": "success"
 }
 ```
 

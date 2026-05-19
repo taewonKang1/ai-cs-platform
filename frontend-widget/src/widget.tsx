@@ -142,7 +142,7 @@ export function Widget({ config }: { config: WidgetConfig }) {
       .reverse()
       .find((message) => message.id !== "welcome" && message.status === "sent");
 
-    if (!lastSentMessage || lastSentMessage.role === "customer") return undefined;
+    if (!lastSentMessage || lastSentMessage.role !== "ai") return undefined;
 
     const elapsedMs = Date.now() - new Date(lastSentMessage.createdAt).getTime();
     const delayMs = Math.max(CUSTOMER_IDLE_CLOSE_MS - elapsedMs, 0);
@@ -671,7 +671,7 @@ function toChatMessage(message: ConversationMessage): ChatMessage {
 
 function toChatRole(senderType: ConversationMessage["senderType"]): ChatMessage["role"] {
   if (senderType === "CUSTOMER") return "customer";
-  if (senderType === "HUMAN_AGENT" || senderType === "ADMIN") return "agent";
+  if (senderType === "HUMAN_AGENT") return "agent";
   if (senderType === "AI") return "ai";
   return "system";
 }

@@ -23,20 +23,26 @@ public class ConversationService {
     }
 
     public Conversation createConversation(UUID tenantId, String channel, String externalConversationId, String customerRef) {
+        return createConversationWithResult(tenantId, channel, externalConversationId, customerRef).conversation();
+    }
+
+    public ConversationCreation createConversationWithResult(UUID tenantId, String channel, String externalConversationId, String customerRef) {
         if (externalConversationId != null && !externalConversationId.isBlank()) {
             Optional<Conversation> existing = conversationRepository
                     .findFirstByTenantIdAndChannelAndExternalConversationIdOrderByUpdatedAtDesc(tenantId, channel, externalConversationId);
             if (existing.isPresent()) {
                 Conversation conversation = existing.get();
+                boolean newlyOpened = false;
                 if ((conversation.getCustomerRef() == null || conversation.getCustomerRef().isBlank()) && customerRef != null) {
                     conversation.setCustomerRef(customerRef);
                 }
                 if (conversation.getStatus() == Conversation.ConversationStatus.CLOSED) {
                     conversation.setStatus(Conversation.ConversationStatus.OPEN);
                     conversation.setAssignedAgentId(null);
+                    newlyOpened = true;
                 }
                 conversation.setUpdatedAt(LocalDateTime.now());
-                return conversationRepository.save(conversation);
+                return new ConversationCreation(conversationRepository.save(conversation), newlyOpened);
             }
         }
 
@@ -48,8 +54,10 @@ public class ConversationService {
         conversation.setStatus(Conversation.ConversationStatus.OPEN);
         conversation.setCreatedAt(LocalDateTime.now());
         conversation.setUpdatedAt(LocalDateTime.now());
-        return conversationRepository.save(conversation);
+        return new ConversationCreation(conversationRepository.save(conversation), true);
     }
+
+    public record ConversationCreation(Conversation conversation, boolean newlyOpened) {}
 
     public Optional<Conversation> getConversation(UUID conversationId) {
         return conversationRepository.findById(conversationId);
@@ -109,6 +117,9 @@ public class ConversationService {
 
     public Conversation handoff(UUID conversationId, String agentId) {
         Conversation conversation = conversationRepository.findById(conversationId).orElseThrow();
+        if (conversation.getStatus() == Conversation.ConversationStatus.HANDOFF) {
+            return conversation;
+        }
         conversation.setStatus(Conversation.ConversationStatus.HANDOFF);
         conversation.setAssignedAgentId(agentId);
         conversation.setUpdatedAt(LocalDateTime.now());

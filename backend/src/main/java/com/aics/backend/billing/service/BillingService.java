@@ -116,6 +116,14 @@ public class BillingService {
         return creditBalanceRepository.findById(tenantId);
     }
 
+    public boolean isCreditExhausted(UUID tenantId) {
+        return getBalance(tenantId)
+                .map(balance -> balance.getStatus() == TenantCreditBalance.CreditStatus.EXHAUSTED
+                        || balance.getRemainingCredits() == null
+                        || balance.getRemainingCredits().compareTo(BigDecimal.ZERO) <= 0)
+                .orElse(false);
+    }
+
     public List<CreditLedger> getLedger(UUID tenantId) {
         return creditLedgerRepository.findByTenantIdOrderByCreatedAtDesc(tenantId);
     }
