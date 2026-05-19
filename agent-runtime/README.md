@@ -223,6 +223,20 @@ Content-Type: application/json
 }
 ```
 
+샘플 MegaCommerce FAQ/정책 seed:
+
+```bash
+uv run python scripts/seed_knowledge.py --file samples/megacommerce_korea_faq.json
+```
+
+RAG smoke query:
+
+```bash
+uv run python scripts/smoke_rag.py --query "환불은 상품 수령 후 며칠 이내 가능한가요?" --intent REFUND_REQUEST
+```
+
+`OPENAI_API_KEY`가 없으면 근거 검색은 확인되지만 답변 생성은 안전 fallback으로 처리된다.
+
 응답:
 
 ```json

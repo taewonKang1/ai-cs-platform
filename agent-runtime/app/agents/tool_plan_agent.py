@@ -21,6 +21,8 @@ class ToolPlanAgent:
 
     async def execute(
         self,
+        trace_id: str,
+        tenant_id: str,
         masked_message: str,
         triage_result: Dict,
         feature_flags: Dict[str, bool],
@@ -42,6 +44,14 @@ class ToolPlanAgent:
                 "order_token": order_token or "{{ORDER_ID_1}}",
             },
             "approval_required": False,
+            "policy_guard_required": True,
+            "execution_owner": "spring_boot_tool_gateway",
+            "idempotency_key": self._idempotency_key(
+                trace_id=trace_id,
+                tenant_id=tenant_id,
+                tool="order_status_lookup",
+                arg=order_token or "{{ORDER_ID_1}}",
+            ),
         }]
 
     def _extract_order_token(self, masked_message: str) -> Optional[str]:
@@ -49,3 +59,12 @@ class ToolPlanAgent:
         if match:
             return match.group(1)
         return None
+
+    def _idempotency_key(
+        self,
+        trace_id: str,
+        tenant_id: str,
+        tool: str,
+        arg: str,
+    ) -> str:
+        return f"{tenant_id}:{trace_id}:{tool}:{arg}"

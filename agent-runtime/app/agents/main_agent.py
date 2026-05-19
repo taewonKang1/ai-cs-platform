@@ -8,7 +8,9 @@ from app.agents.handoff_summary_agent import HandoffSummaryAgent
 from app.agents.rag_agent import RAGAgent
 from app.agents.tool_plan_agent import ToolPlanAgent
 from app.agents.triage_agent import TriageAgent
+from app.observability.tracing import TraceRecorder
 from app.rag.citation_builder import CitationBuilder
+from app.safety.pii_guard import PIIGuard
 from app.schemas.agent import AgentExecuteRequest, AgentExecuteResponse
 
 
@@ -26,6 +28,8 @@ class MainAgent:
         handoff_summary_agent: Optional[HandoffSummaryAgent] = None,
         compensation_policy_agent: Optional[CompensationPolicyAgent] = None,
         citation_builder: Optional[CitationBuilder] = None,
+        trace_recorder: Optional[TraceRecorder] = None,
+        pii_guard: Optional[PIIGuard] = None,
     ):
         self.triage_agent = triage_agent or TriageAgent()
         self.rag_agent = rag_agent or RAGAgent()
@@ -38,11 +42,20 @@ class MainAgent:
             compensation_policy_agent or CompensationPolicyAgent()
         )
         self.citation_builder = citation_builder or CitationBuilder()
+        self.trace_recorder = trace_recorder or TraceRecorder()
+        self.pii_guard = pii_guard or PIIGuard()
 
     async def execute(self, request: AgentExecuteRequest) -> AgentExecuteResponse:
         """Execute the real-time agent workflow."""
         started_at = time.perf_counter()
         feature_flags = request.feature_flags
+        pii_check = self.pii_guard.inspect(request.masked_message)
+        if pii_check["has_unmasked_pii"]:
+            return self._pii_fail_closed_response(
+                request=request,
+                started_at=started_at,
+                pii_check=pii_check,
+            )
 
         triage_result = await self.triage_agent.execute(
             trace_id=request.trace_id,
@@ -53,6 +66,8 @@ class MainAgent:
         )
 
         tool_plan = await self.tool_plan_agent.execute(
+            trace_id=request.trace_id,
+            tenant_id=request.tenant_id,
             masked_message=request.masked_message,
             triage_result=triage_result,
             feature_flags=feature_flags,
@@ -98,6 +113,17 @@ class MainAgent:
             rag_result=rag_result,
             validation_result=validation_result,
             handoff_summary=handoff_summary,
+        )
+        self.trace_recorder.record_summary(
+            trace_id=request.trace_id,
+            tenant_id=request.tenant_id,
+            route=route,
+            latency_ms=usage["latency_ms"],
+            evidence_score=usage.get("grounding_score", 0.0),
+            handoff_required=handoff_required,
+            handoff_reason=self._handoff_reason(validation_result),
+            model_tier=usage.get("model_tier", "unknown"),
+            token_usage=usage.get("token_usage", {}),
         )
 
         return AgentExecuteResponse(
@@ -208,6 +234,8 @@ class MainAgent:
             "triage_confidence": triage_result.get("confidence", 0.0),
             "grounding_score": validation_result.get("grounding_score", 0.0),
             "validation_issues": validation_result.get("issues", []),
+            "handoff_reason": self._handoff_reason(validation_result),
+            "token_usage": self._token_usage(),
         }
         if rag_result:
             usage["rag_confidence"] = rag_result.get("confidence", 0.0)
@@ -216,6 +244,70 @@ class MainAgent:
         if handoff_summary:
             usage["handoff_summary"] = handoff_summary
         return usage
+
+    def _handoff_reason(self, validation_result: Dict) -> Optional[str]:
+        issues = validation_result.get("issues") or []
+        for issue in issues:
+            if issue.get("severity") == "blocker":
+                return issue.get("code")
+        return None
+
+    def _token_usage(self) -> Dict:
+        usage = {}
+        for agent in (self.triage_agent, self.rag_agent, self.compensation_policy_agent):
+            llm_client = getattr(agent, "llm_client", None)
+            last_usage = getattr(llm_client, "last_usage", None)
+            if isinstance(last_usage, dict) and last_usage:
+                usage[agent.__class__.__name__] = last_usage
+        return usage
+
+    def _pii_fail_closed_response(
+        self,
+        request: AgentExecuteRequest,
+        started_at: float,
+        pii_check: Dict,
+    ) -> AgentExecuteResponse:
+        latency_ms = int((time.perf_counter() - started_at) * 1000)
+        route = ["PII_GUARD", "HANDOFF_SUMMARY_AGENT"]
+        usage = {
+            "model_tier": "no_ai",
+            "estimated_credits": 0.5,
+            "latency_ms": latency_ms,
+            "agent_route": route,
+            "grounding_score": 0.0,
+            "handoff_reason": "unmasked_pii_detected",
+            "validation_issues": [
+                {
+                    "code": "unmasked_pii_detected",
+                    "severity": "blocker",
+                    "findings": pii_check["findings"],
+                }
+            ],
+            "token_usage": {},
+        }
+        self.trace_recorder.record_summary(
+            trace_id=request.trace_id,
+            tenant_id=request.tenant_id,
+            route=route,
+            latency_ms=latency_ms,
+            evidence_score=0.0,
+            handoff_required=True,
+            handoff_reason="unmasked_pii_detected",
+            model_tier="no_ai",
+            token_usage={},
+        )
+        return AgentExecuteResponse(
+            trace_id=request.trace_id,
+            intent="PRIVACY_ISSUE",
+            risk_level="HIGH",
+            priority="HIGH",
+            answer_allowed=False,
+            handoff_required=True,
+            reply=self.SAFE_HANDOFF_REPLY,
+            evidence=[],
+            tool_plan=[],
+            usage=usage,
+        )
 
 
 def feature_enabled(

@@ -1,0 +1,143 @@
+{
+  "traceId": "seed_megacommerce_001",
+  "tenantId": "mall_001",
+  "replaceExisting": true,
+  "chunking": {
+    "maxChars": 900,
+    "overlapChars": 120
+  },
+  "documents": [
+    {
+      "docId": "mega_shipping_policy_v1",
+      "title": "MegaCommerce Korea 배송 정책",
+      "docType": "SHIPPING_POLICY",
+      "policyVersion": "v1",
+      "visibility": "customer_public",
+      "approved": true,
+      "approvedBy": "seed_admin",
+      "updatedAt": "2026-05-20",
+      "content": "MegaCommerce Korea의 일반 배송 기간은 수도권 1~2영업일, 지방 2~4영업일, 제주 및 도서산간 3~5영업일입니다. 주문 금액이 30,000원 이상이면 기본 배송비는 무료이며, 30,000원 미만 주문에는 3,000원의 배송비가 부과됩니다. 천재지변, 물류센터 작업 지연, 재고 부족, 프로모션 기간의 주문량 증가가 있는 경우 배송이 지연될 수 있습니다. 배송 지연 보상은 내부 정책 확인 후 안내되며, 상담원이 실제 주문 상태를 확인한 뒤 최종 안내해야 합니다."
+    },
+    {
+      "docId": "mega_early_morning_delivery_v1",
+      "title": "MegaCommerce Korea 새벽배송 정책",
+      "docType": "SHIPPING_POLICY",
+      "policyVersion": "v1",
+      "visibility": "customer_public",
+      "approved": true,
+      "approvedBy": "seed_admin",
+      "updatedAt": "2026-05-20",
+      "content": "새벽배송은 일부 수도권 지역에서만 제공됩니다. 전날 오후 11시 이전에 결제가 완료된 주문이 대상이며, 배송 가능 지역과 상품 재고가 모두 충족되어야 합니다. 새벽배송 대상 주문은 다음 날 오전 7시 이전 도착을 목표로 하지만, 날씨와 물류 상황에 따라 변동될 수 있습니다. 새벽배송 가능 여부는 주문서와 배송지 기준으로 확인해야 합니다."
+    },
+    {
+      "docId": "mega_refund_policy_v1",
+      "title": "MegaCommerce Korea 단순변심 반품 정책",
+      "docType": "REFUND_POLICY",
+      "policyVersion": "v1",
+      "visibility": "customer_public",
+      "approved": true,
+      "approvedBy": "seed_admin",
+      "updatedAt": "2026-05-20",
+      "content": "단순변심 반품은 상품 수령 후 7일 이내 신청할 수 있습니다. 상품은 미사용 상태여야 하며 구성품, 사은품, 포장 상태가 회수 가능해야 합니다. 단순변심 반품의 왕복 배송비는 고객 부담입니다. 사용 흔적이 있거나 포장이 훼손된 상품, 주문제작 상품, 개봉 후 가치가 감소하는 상품은 반품이 제한될 수 있습니다. 실제 환불 가능 여부는 회수 상품 검수 후 확정됩니다."
+    },
+    {
+      "docId": "mega_defect_refund_policy_v1",
+      "title": "MegaCommerce Korea 불량/오배송 반품 정책",
+      "docType": "REFUND_POLICY",
+      "policyVersion": "v1",
+      "visibility": "customer_public",
+      "approved": true,
+      "approvedBy": "seed_admin",
+      "updatedAt": "2026-05-20",
+      "content": "상품 파손, 오배송, 구성품 누락, 초기 불량이 확인되는 경우 무료 반품 또는 교환 접수가 가능합니다. 고객은 상품 사진, 포장 사진, 주문번호를 제출해야 하며, 상담원은 접수 자료와 주문 정보를 확인한 뒤 회수 절차를 안내합니다. 불량 여부가 명확하지 않은 경우 검수 결과에 따라 처리 방식이 달라질 수 있습니다. 고객에게 무조건 환불이나 보상을 확정해서 안내하면 안 됩니다."
+    },
+    {
+      "docId": "mega_refund_processing_time_v1",
+      "title": "MegaCommerce Korea 환불 처리 기간",
+      "docType": "REFUND_POLICY",
+      "policyVersion": "v1",
+      "visibility": "customer_public",
+      "approved": true,
+      "approvedBy": "seed_admin",
+      "updatedAt": "2026-05-20",
+      "content": "환불은 회수 상품 검수와 환불 승인 후 결제수단별로 처리됩니다. 카드 결제는 보통 3~7영업일, 계좌이체는 1~2영업일, 간편결제는 2~5영업일이 소요될 수 있습니다. 실제 입금 또는 승인 취소 시점은 결제사와 금융사 처리 일정에 따라 달라질 수 있습니다."
+    },
+    {
+      "docId": "mega_exchange_policy_v1",
+      "title": "MegaCommerce Korea 교환 정책",
+      "docType": "EXCHANGE_POLICY",
+      "policyVersion": "v1",
+      "visibility": "customer_public",
+      "approved": true,
+      "approvedBy": "seed_admin",
+      "updatedAt": "2026-05-20",
+      "content": "교환은 상품 수령 후 7일 이내 신청할 수 있으며, 동일 상품의 옵션 또는 정상 상품 재고가 있어야 합니다. 고객 과실로 인한 훼손, 사용 흔적, 태그 제거, 포장 훼손, 개봉 후 가치가 감소하는 상품은 교환이 제한될 수 있습니다. 불량 또는 오배송 교환의 배송비는 MegaCommerce Korea가 부담하며, 단순변심 교환 배송비는 고객 부담입니다."
+    },
+    {
+      "docId": "mega_order_cancel_policy_v1",
+      "title": "MegaCommerce Korea 주문 취소 정책",
+      "docType": "ORDER_CANCEL_POLICY",
+      "policyVersion": "v1",
+      "visibility": "customer_public",
+      "approved": true,
+      "approvedBy": "seed_admin",
+      "updatedAt": "2026-05-20",
+      "content": "주문 취소는 결제 완료 또는 상품 준비 전 단계에서 가능할 수 있습니다. 이미 배송 준비가 시작되었거나 운송장 번호가 생성된 주문은 즉시 취소가 제한될 수 있으며, 이 경우 상품 수령 후 반품 절차로 전환될 수 있습니다. 취소 가능 여부는 주문 상태 코드와 물류 처리 상태를 확인한 뒤 안내해야 합니다."
+    },
+    {
+      "docId": "mega_membership_benefit_v1",
+      "title": "MegaCommerce Korea 회원 등급 혜택",
+      "docType": "MEMBERSHIP_POLICY",
+      "policyVersion": "v1",
+      "visibility": "customer_public",
+      "approved": true,
+      "approvedBy": "seed_admin",
+      "updatedAt": "2026-05-20",
+      "content": "회원 등급은 BRONZE, SILVER, GOLD, VIP로 운영됩니다. GOLD 회원은 월 2장의 무료배송 쿠폰과 3% 적립 혜택을 받을 수 있습니다. VIP 회원은 전담 상담, 5% 적립, 우선 CS 처리 대상이 될 수 있습니다. 등급 산정과 혜택 적용 여부는 회원 계정의 최근 구매 실적과 내부 정책에 따라 결정됩니다."
+    },
+    {
+      "docId": "mega_point_policy_v1",
+      "title": "MegaCommerce Korea 포인트 정책",
+      "docType": "POINT_POLICY",
+      "policyVersion": "v1",
+      "visibility": "customer_public",
+      "approved": true,
+      "approvedBy": "seed_admin",
+      "updatedAt": "2026-05-20",
+      "content": "일반 상품 구매 시 기본 적립률은 1%입니다. 브랜드 지정 상품은 0.5%, VIP 전용 상품은 최대 5% 적립이 적용될 수 있습니다. 포인트는 최소 5,000P 이상부터 사용할 수 있으며, 일부 상품과 배송비에는 사용할 수 없습니다. 포인트 지급과 회수는 주문 취소, 반품, 환불 상태에 따라 변경될 수 있습니다."
+    },
+    {
+      "docId": "mega_coupon_policy_v1",
+      "title": "MegaCommerce Korea 쿠폰 정책",
+      "docType": "COUPON_POLICY",
+      "policyVersion": "v1",
+      "visibility": "customer_public",
+      "approved": true,
+      "approvedBy": "seed_admin",
+      "updatedAt": "2026-05-20",
+      "content": "쿠폰은 신규가입 쿠폰, 생일 쿠폰, 등급 쿠폰, 이벤트 쿠폰으로 구분됩니다. 쿠폰은 중복 사용이 제한될 수 있으며, 유효기간이 만료된 쿠폰은 복구되지 않습니다. 일부 브랜드, 특가 상품, 예약 상품에는 쿠폰 적용이 제한될 수 있습니다. 쿠폰 적용 여부는 주문서의 결제 단계에서 확인해야 합니다."
+    },
+    {
+      "docId": "mega_privacy_masking_policy_v1",
+      "title": "MegaCommerce Korea 개인정보 마스킹 정책",
+      "docType": "PRIVACY_POLICY",
+      "policyVersion": "v1",
+      "visibility": "internal_policy",
+      "approved": true,
+      "approvedBy": "seed_admin",
+      "updatedAt": "2026-05-20",
+      "content": "상담 및 AI 처리 과정에서 이름, 전화번호, 이메일, 배송지 주소, 주문번호 등 개인정보 또는 식별 가능 정보는 마스킹되어야 합니다. Agent Runtime에는 raw_message를 전달하지 않고 masked_message만 전달해야 합니다. 개인정보 유출이 의심되거나 고객이 개인정보 삭제를 요청하는 경우 AI 단독 응답을 제한하고 상담원 또는 개인정보 담당자에게 전환해야 합니다."
+    },
+    {
+      "docId": "mega_handoff_policy_v1",
+      "title": "MegaCommerce Korea 상담원 전환 정책",
+      "docType": "HANDOFF_POLICY",
+      "policyVersion": "v1",
+      "visibility": "internal_policy",
+      "approved": true,
+      "approvedBy": "seed_admin",
+      "updatedAt": "2026-05-20",
+      "content": "다음 상황에서는 상담원 전환이 필요합니다. 고객이 명시적으로 사람 상담을 요청한 경우, 법적 조치나 소비자원 신고를 언급한 경우, 개인정보 유출 가능성이 있는 경우, 근거 문서가 부족한 경우, 환불 또는 보상 조건이 불명확한 경우, 고객 감정이 매우 격해진 경우입니다. handoff 시에는 intent, risk level, 이전 안내, 필요한 다음 조치를 요약해야 합니다."
+    }
+  ]
+}

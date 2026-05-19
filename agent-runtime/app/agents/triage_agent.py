@@ -2,6 +2,7 @@
 from typing import Dict
 
 from app.llm.json_utils import parse_json_object
+from app.llm.structured_schemas import TRIAGE_SCHEMA
 from app.schemas.agent import TriageResult
 
 
@@ -38,13 +39,23 @@ class TriageAgent:
         """
 
         try:
-            response = await self.llm_client.generate(
-                prompt=prompt,
-                temperature=0.1,
-                max_tokens=500,
-                model_tier="fast_low_cost",
-            )
-            result = parse_json_object(response)
+            if hasattr(self.llm_client, "generate_json"):
+                result = await self.llm_client.generate_json(
+                    prompt=prompt,
+                    schema_name="triage_result",
+                    schema=TRIAGE_SCHEMA,
+                    temperature=0.1,
+                    max_tokens=500,
+                    model_tier="fast_low_cost",
+                )
+            else:
+                response = await self.llm_client.generate(
+                    prompt=prompt,
+                    temperature=0.1,
+                    max_tokens=500,
+                    model_tier="fast_low_cost",
+                )
+                result = parse_json_object(response)
             return TriageResult(**result).model_dump()
         except Exception:
             return self._fallback_triage(masked_message)

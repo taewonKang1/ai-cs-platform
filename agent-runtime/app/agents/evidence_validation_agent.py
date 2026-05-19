@@ -1,6 +1,7 @@
 """Evidence validation agent for grounded customer replies."""
 from typing import Dict, List, Optional
 
+from app.llm.structured_schemas import EVIDENCE_VALIDATION_SCHEMA
 from app.schemas.agent import EvidenceValidationResult
 
 
@@ -15,6 +16,10 @@ class EvidenceValidationAgent:
         "확실히 처리",
     )
     HIGH_RISK_INTENTS = {"LEGAL_RISK", "PRIVACY_ISSUE", "STRONG_COMPLAINT"}
+
+    def __init__(self, llm_client=None, use_llm_review: bool = False):
+        self.llm_client = llm_client
+        self.use_llm_review = use_llm_review
 
     async def execute(
         self,
@@ -64,12 +69,19 @@ class EvidenceValidationAgent:
         answer_allowed = bool(decision.get("answer_allowed", True)) and not has_blocker
         handoff_required = bool(decision.get("handoff_required", False)) or has_blocker
 
-        return EvidenceValidationResult(
+        result = EvidenceValidationResult(
             grounding_score=grounding_score,
             answer_allowed=answer_allowed,
             handoff_required=handoff_required,
             issues=issues,
         ).model_dump()
+
+        if self.use_llm_review and self.llm_client and hasattr(self.llm_client, "generate_json"):
+            try:
+                return await self._llm_review(triage_result, rag_result, result)
+            except Exception:
+                return result
+        return result
 
     def _risk_level(self, triage_result: Dict) -> str:
         risk = triage_result.get("risk") or {}
@@ -80,3 +92,51 @@ class EvidenceValidationAgent:
             if phrase in answer:
                 return phrase
         return None
+
+    async def _llm_review(
+        self,
+        triage_result: Dict,
+        rag_result: Optional[Dict],
+        deterministic_result: Dict,
+    ) -> Dict:
+        prompt = f"""
+Review this customer-support answer validation result. Keep the result at least
+as strict as the deterministic safety gate. Do not turn a blocked answer into an
+allowed answer if deterministic_result contains blocker issues.
+
+Triage:
+{triage_result}
+
+RAG result:
+{rag_result}
+
+Deterministic result:
+{deterministic_result}
+"""
+        reviewed = await self.llm_client.generate_json(
+            prompt=prompt,
+            schema_name="evidence_validation_result",
+            schema=EVIDENCE_VALIDATION_SCHEMA,
+            temperature=0.0,
+            max_tokens=500,
+            model_tier="premium_reasoning",
+        )
+        if any(issue.get("severity") == "blocker" for issue in deterministic_result.get("issues", [])):
+            reviewed["answer_allowed"] = False
+            reviewed["handoff_required"] = True
+            reviewed["issues"] = self._merge_issues(
+                deterministic_result.get("issues", []),
+                reviewed.get("issues", []),
+            )
+        return EvidenceValidationResult(**reviewed).model_dump()
+
+    def _merge_issues(self, left: List[Dict], right: List[Dict]) -> List[Dict]:
+        seen = set()
+        merged = []
+        for issue in left + right:
+            key = (issue.get("code"), issue.get("severity"))
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append(issue)
+        return merged

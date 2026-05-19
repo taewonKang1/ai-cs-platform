@@ -21,7 +21,7 @@ class TestTriageAgent:
     async def test_execute_basic(self):
         """Test basic triage execution"""
         mock_client = AsyncMock()
-        mock_client.generate.return_value = '```json\n{"intent": "GENERAL_INQUIRY", "sub_intent": null, "confidence": 0.8, "emotion": null, "risk": null, "priority": "MEDIUM", "decision": {"answer_allowed": true, "handoff_required": false, "compensation_check_required": false, "rag_required": true, "grounding_check_required": false}, "agent_route": ["RAG_ANSWER_AGENT"]}\n```'
+        mock_client.generate_json.return_value = {"intent": "GENERAL_INQUIRY", "sub_intent": None, "confidence": 0.8, "emotion": None, "risk": None, "priority": "MEDIUM", "decision": {"answer_allowed": True, "handoff_required": False, "compensation_check_required": False, "rag_required": True, "grounding_check_required": False}, "agent_route": ["RAG_ANSWER_AGENT"]}
 
         agent = TriageAgent(llm_client=mock_client)
 
@@ -202,6 +202,8 @@ class TestMainAgent:
         assert payload["handoffRequired"] is False
         assert payload["evidence"][0]["doc_id"] == "refund_policy_v12"
         assert payload["toolPlan"][0]["tool"] == "order_status_lookup"
+        assert payload["toolPlan"][0]["execution_owner"] == "spring_boot_tool_gateway"
+        assert "idempotency_key" in payload["toolPlan"][0]
         assert "agent_route" in payload["usage"]
 
     @pytest.mark.asyncio
@@ -248,6 +250,27 @@ class TestMainAgent:
         assert payload["evidence"] == []
         assert payload["usage"]["validation_issues"][0]["code"] == "no_evidence"
         assert "handoff_summary" in payload["usage"]
+
+    @pytest.mark.asyncio
+    async def test_execute_fail_closed_when_unmasked_pii_enters_runtime(self):
+        """Raw PII should stop before any LLM/RAG processing."""
+        triage_agent = AsyncMock()
+        rag_agent = AsyncMock()
+        agent = MainAgent(triage_agent=triage_agent, rag_agent=rag_agent)
+
+        response = await agent.execute(AgentExecuteRequest(
+            traceId="trc_pii",
+            tenantId="mall_001",
+            conversationId="conv_001",
+            maskedMessage="010-1234-5678로 연락주세요",
+            featureFlags={"rag_answer": True},
+        ))
+        payload = response.model_dump(by_alias=True)
+
+        triage_agent.execute.assert_not_called()
+        rag_agent.execute.assert_not_called()
+        assert payload["handoffRequired"] is True
+        assert payload["usage"]["handoff_reason"] == "unmasked_pii_detected"
 
 
 class TestAgentApi:

@@ -40,7 +40,12 @@ class RAGPipeline:
             tenant_id=tenant_id,
             limit=limit,
         )
-        documents = self.reranker.rerank(documents, limit=limit)
+        documents = self.reranker.rerank(
+            documents,
+            limit=limit,
+            intent=intent,
+            query=rewritten_query,
+        )
         retrieval_grade = self.retrieval_grader.grade(documents)
         context_text = self.context_builder.build(documents)
 

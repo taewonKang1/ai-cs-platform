@@ -51,6 +51,16 @@ class Settings(BaseSettings):
 
     # Logging
     log_level: str = os.getenv("LOG_LEVEL", "INFO")
+    trace_log_path: str = os.getenv("TRACE_LOG_PATH", "logs/agent_traces.jsonl")
+
+    # Tool Gateway
+    tool_gateway_url: str = os.getenv(
+        "TOOL_GATEWAY_URL",
+        "http://localhost:8080/api/v1/tools/execute",
+    )
+    tool_gateway_timeout_seconds: float = float(
+        os.getenv("TOOL_GATEWAY_TIMEOUT_SECONDS", "3.0")
+    )
 
 
 settings = Settings()
